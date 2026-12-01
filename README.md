@@ -40,8 +40,10 @@ python3 -m http.server 8000   # then open http://localhost:8000
 ```
 
 When you change `index.html`, bump `VERSION` in `sw.js` so installed copies
-pick up the new build, and run the tests with `node --test` (no dependencies;
-they load the page's script under a stub DOM).
+pick up the new build, and run the tests with `node --test` (no dependencies).
+They deal thousands of seeded hands through the page's script under a stub
+DOM, and check every chart cell and every EV the page shows against an
+independent calculator, `scripts/ev.mjs`.
 
 The buttons sit left to right in the same order as the arrows and swipes:
 ← Split, ↑ Hit, ↓ Stand, → Double.
