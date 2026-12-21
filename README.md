@@ -75,8 +75,9 @@ Enter or Space deals or plays the next card. Table hands never count toward dril
 ## Betting Lab
 
 The **Lab** button plays thousands of casino sessions with basic strategy and compares
-flat betting with raising after wins (default: $10, +$5 a win, back to $10 after a loss,
-cap $25, same bet on a push). Both rules play the same shuffled shoes. You set the
+flat betting, raising after wins (default: $10, +$5 a win, back to $10 after a loss,
+cap $25, same bet on a push) and Hi-Lo counting (below). All three play the same shuffled
+shoes. You set the
 bankroll, win goal, bet sizes, hours (at an assumed 60 hands an hour) and the number of
 sessions. A session ends at the hand limit, at the goal, or when less than the base bet is
 left ("unable to continue this session").
@@ -84,10 +85,31 @@ left ("unable to continue this session").
 For each rule it shows the average and median result, the worst and best 10% of sessions, how often
 the goal was reached, how often the money ran out, the average bet, and the house edge
 with its 95% interval. Every session counts in every row. The point it makes: a
-progression changes the spread of results, not the edge.
+progression changes the spread of results, not the edge. Counting is the only rule that
+moves it, and a small bankroll with a win goal can wipe that out.
 
 The session logic is in `lab.js`. Like the engine, it never touches drill progress or the
 hand log.
+
+## Hi-Lo counting
+
+2–6 count +1, 7–9 count 0, tens and aces −1. Only cards a player can see are counted: the
+burn card never is, and the dealer's hole card only once it is turned over. The count
+restarts at 0 when the shoe is shuffled, which happens before the bet of the round after the
+cut card comes out. The true count is the running count divided by decks left, read off the
+discard tray to the nearest half deck (never under half a deck), then rounded down.
+
+- **Count bet ramp** (Table and Lab): 1 unit at a true count of +1 or less, 2 at +2, 4 at
+  +3, 8 at +4 or more, with the unit being the table minimum. The bet is set before the deal.
+- **Insurance** at a true count of +3 or more, for the count ramp only. Every other bet mode
+  follows basic strategy and never insures.
+- **At the Table:** the count is hidden by default. "Show the count" displays the running
+  count, decks left and true count, updated card by card. "Count checks" asks for the
+  running count about one round in six and at every shuffle. Use the − and + buttons, or the
+  arrow keys, then Check. Your score is kept on the device.
+- In the simulation, this ramp with only the insurance change gives the player about a 0.3%
+  edge with enough money. Count-based changes to how hands are played (the "Illustrious
+  18") are not in yet.
 
 ## Hand log and sync
 

@@ -137,3 +137,66 @@ test("the Table steps card by card, keeps the bankroll honest and logs no drill 
   assert.equal(run("T.rounds"), 1);
   assert.match(els.tBetNote.textContent, /unable to continue/);
 });
+
+// ---------- Hi-Lo counting ----------
+
+test("the Hi-Lo ramp bets 1, 2, 4 and 8 units by true count", () => {
+  const r = LAB.hiLoRamp(10);
+  assert.deepEqual([-3, 0, 1, 2, 3, 4, 7].map(r.byCount), [10, 10, 10, 20, 40, 80, 80]);
+});
+
+test("a counting session bets above the minimum only some of the time", () => {
+  const runs = [];
+  for (let seed = 1; seed <= 200; seed++) runs.push(LAB.session(LAB.hiLoRamp(10), { bankroll: 1e9, hands: 300, min: 10, seed, strategy }));
+  const s = LAB.summarize(runs);
+  assert.ok(s.avgBet > 11 && s.avgBet < 30, `average bet ${s.avgBet}`);
+});
+
+test("the Table keeps the running count of every card seen, restarting at each shuffle", () => {
+  const { run } = loadPage();
+  run('TC.checks = false; tableOpen(); T.speed = "1"; T.betMode = "count"; T.bank = 1e9;');
+  let shuffles = 0;
+  for (let i = 0; i < 600; i++) {
+    const fresh = run("T.shoe.pos >= T.shoe.cut");
+    const rc0 = fresh ? 0 : run("T.rc");
+    const bet = run("tableBet()");
+    run("T.speed = 'step'; tablePress();");
+    const exposed = run("T.round.r.exposed");
+    assert.equal(run("T.round.r.hands[0].bet / (T.round.r.hands[0].doubled ? 2 : 1)"), bet);
+    run("T.speed = '1'; tablePress();");
+    assert.equal(run("T.rc"), rc0 + BJ.countOf(exposed));
+    if (fresh) shuffles++;
+  }
+  assert.ok(shuffles >= 5, `only ${shuffles} shuffles in 600 rounds`);
+});
+
+test("count checks score the answer, and showing the count drops an open check", () => {
+  const { run, store } = loadPage();
+  run('Math.random = () => 0; TC.checks = true; TC.show = false; tableOpen(); T.speed = "1"; tablePress();');
+  assert.ok(run("!!T.quiz"));
+  const answer = run("T.quiz.answer");
+  assert.equal(answer, run("T.rc"));
+  // Arrays made inside the page are from another realm: compare them as JSON.
+  const state = () => JSON.parse(run("JSON.stringify([TC.asked, TC.right, !!T.quiz])"));
+  run(`T.quizVal = ${answer}; tablePress();`);
+  assert.deepEqual(state(), [1, 1, false]);
+  run("tablePress();");                                  // next round, another check
+  run(`T.quizVal = T.quiz.answer + 1; tablePress();`);
+  assert.deepEqual(state(), [2, 1, false]);
+  assert.deepEqual(JSON.parse(store.get("bjdrill.count")), { show: false, checks: true, asked: 2, right: 1 });
+  run("tablePress();");                                  // a third check, then reveal the count
+  assert.deepEqual(state(), [2, 1, true]);
+  run("tableToggleCount();");
+  assert.deepEqual(state(), [2, 1, false]);
+  drillUntouched(run);
+});
+
+test("only the Count bet mode takes insurance, at a true count of +3 or more", () => {
+  const { els, run } = loadPage();
+  const stack = "[10, 1, 7, 13, 10, 10, 10, 10, 10, 10]";   // 10,7 against A,K
+  run(`TC.checks = false; tableOpen(); T.speed = "1"; T.betMode = "count"; T.shoe = BJ.makeShoe({ stack: ${stack} }); T.rc = 40; tablePress();`);
+  assert.match(els.tResult.innerHTML, /Insurance \$40 at true count \+3 or more: \+\$80/);
+  assert.equal(run("T.net"), 0);
+  run(`T.betMode = "chips"; T.shoe = BJ.makeShoe({ stack: ${stack} }); T.rc = 40; tablePress();`);
+  assert.doesNotMatch(els.tResult.innerHTML, /Insurance/);
+});
