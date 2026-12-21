@@ -55,12 +55,29 @@ total-dependent basic strategy read from the drill's `CHART`, and a test checks 
 two-card hand against a published chart. A double or split is only taken if the
 bankroll covers it, so a round never loses more than the player holds.
 
-It has no DOM, so the page, a Web Worker and the tests load the same file. The page
-doesn't use it yet. After changing it, run the house-edge check (about a minute):
+It has no DOM, so the page, a Web Worker and the tests load the same file. The Lab
+uses it. After changing it, run the house-edge check (about a minute):
 
 ```sh
 node tools/edge.mjs   # 10M rounds; expect about 0.64%, exits 1 on a mismatch
 ```
+
+## Betting Lab
+
+The **Lab** button plays thousands of casino sessions with basic strategy and compares
+flat betting with raising after wins (default: $10, +$5 a win, back to $10 after a loss,
+cap $25, same bet on a push). Both rules play the same shuffled shoes. You set the
+bankroll, win goal, bet sizes, hours (at an assumed 60 hands an hour) and the number of
+sessions. A session ends at the hand limit, at the goal, or when less than the base bet is
+left ("unable to continue this session").
+
+For each rule it shows the average and median result, the worst and best 10% of sessions, how often
+the goal was reached, how often the money ran out, the average bet, and the house edge
+with its 95% interval. Every session counts in every row. The point it makes: a
+progression changes the spread of results, not the edge.
+
+The session logic is in `lab.js`. Like the engine, it never touches drill progress or the
+hand log.
 
 ## Hand log and sync
 

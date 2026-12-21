@@ -1,0 +1,104 @@
+// Betting Lab tests: the progression rule, how a session ends, the shared deal, the summary,
+// and that running the Lab from the page never touches drill progress or the hand log.
+//
+// Run with: node --test
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import vm from "node:vm";
+import { webcrypto } from "node:crypto";
+
+const require = createRequire(import.meta.url);
+const BJ = require("../engine.js");
+const LAB = require("../lab.js");
+
+const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+const line = html.split("\n").find((l) => l.startsWith("const CHART = "));
+const CHART = JSON.parse(line.slice("const CHART = ".length).replace(/;\s*$/, ""));
+const strategy = BJ.basicStrategy(CHART);
+
+test("progression raises $5 a win up to the cap, keeps the bet on a push, resets on a loss", () => {
+  const p = LAB.progression({ base: 10, step: 5, cap: 25 });
+  let bet = p.first;
+  const seen = [bet];
+  for (const o of ["win", "win", "win", "win", "push", "loss", "push", "win"]) seen.push((bet = p.next(bet, o)));
+  assert.deepEqual(seen, [10, 15, 20, 25, 25, 25, 10, 10, 15]);
+  const f = LAB.flat(10);
+  assert.equal(f.next(10, "win"), 10);
+});
+
+test("a session ends at the hand limit, at the win goal, or when under the minimum is left", () => {
+  const opts = { bankroll: 100, goal: 50, hands: 60, min: 10, strategy };
+  const ends = { goal: 0, broke: 0, hands: 0 };
+  for (let seed = 1; seed <= 300; seed++) {
+    const r = LAB.session(LAB.progression({ base: 10, step: 5, cap: 25 }), { ...opts, seed });
+    ends[r.end]++;
+    if (r.end === "goal") assert.ok(r.net >= 50);
+    if (r.end === "broke") assert.ok(100 + r.net < 10 && r.net >= -100);
+    if (r.end === "hands") assert.equal(r.hands, 60);
+    assert.ok(r.hands <= 60);
+  }
+  for (const k in ends) assert.ok(ends[k] > 0, `no session ended by ${k}`);
+});
+
+test("every rule plays the same shoes: $20 flat is exactly twice $10 flat", () => {
+  const opts = { bankroll: 1e9, hands: 200, min: 1, strategy };
+  for (let seed = 1; seed <= 50; seed++) {
+    const a = LAB.session(LAB.flat(10), { ...opts, seed });
+    const b = LAB.session(LAB.flat(20), { ...opts, seed });
+    assert.equal(b.net, 2 * a.net);
+  }
+});
+
+test("summary counts every session", () => {
+  const runs = [
+    { net: -100, staked: 400, hands: 40, end: "broke" },
+    { net: 50, staked: 300, hands: 30, end: "goal" },
+    { net: -10, staked: 600, hands: 60, end: "hands" },
+    { net: 20, staked: 600, hands: 60, end: "hands" },
+  ];
+  const s = LAB.summarize(runs);
+  assert.equal(s.sessions, 4);
+  assert.equal(s.mean, -10);
+  assert.equal(s.median, 5);
+  assert.equal(s.goal + s.broke + s.full, 1);
+  assert.equal(s.avgBet, 10);
+  assert.equal(s.edge, 40 / 1900);
+});
+
+test("running the Lab from the page fills the table and logs no drill hands", () => {
+  const appStart = html.indexOf("<script>") + "<script>".length;
+  const appScript = html.slice(appStart, html.indexOf("</script>", appStart));
+  const els = {};
+  const element = () => ({
+    hidden: false, disabled: false, innerHTML: "", textContent: "", value: "", dataset: {}, style: {},
+    classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {}, appendChild() {}, remove() {},
+    select() {}, setAttribute() {}, getAttribute: () => null, querySelectorAll: () => [],
+  });
+  const store = new Map();
+  const ctx = vm.createContext({
+    BJ, LAB,
+    document: { getElementById: (id) => (els[id] = els[id] || element()), querySelectorAll: () => [],
+      createElement: element, addEventListener() {}, body: element() },
+    window: { addEventListener() {} },
+    navigator: { userAgent: "node-test" },
+    localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
+    crypto: webcrypto,
+    fetch: () => Promise.reject(new Error("no server in tests")),
+    setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {},
+    console,
+  });
+  vm.runInContext(appScript, ctx);
+  vm.runInContext("labForm()", ctx);
+  els.labRuns.value = "200";
+  els.labHours.value = "1";
+  vm.runInContext("labRun()", ctx);
+  const out = els.labOut.innerHTML;
+  assert.match(out, /Flat \$10/);
+  assert.match(out, /\$10, \+\$5 a win, cap \$25/);
+  assert.match(out, /Unable to continue this session/);
+  assert.match(out, /Played all 60 hands/);
+  assert.equal(vm.runInContext("OUTBOX.length + S.lifetime.seen + S.n", ctx), 0);
+  assert.equal(JSON.parse(store.get("bjdrill.lab")).runs, 200);
+});
