@@ -67,7 +67,9 @@ test("summary counts every session", () => {
   assert.equal(s.edge, 40 / 1900);
 });
 
-test("running the Lab from the page fills the table and logs no drill hands", () => {
+// The page's script under a stub DOM, with the engine and Lab loaded as the page loads them.
+// setTimeout runs at once, so a 1× round plays straight through.
+function loadPage() {
   const appStart = html.indexOf("<script>") + "<script>".length;
   const appScript = html.slice(appStart, html.indexOf("</script>", appStart));
   const els = {};
@@ -90,15 +92,48 @@ test("running the Lab from the page fills the table and logs no drill hands", ()
     console,
   });
   vm.runInContext(appScript, ctx);
-  vm.runInContext("labForm()", ctx);
+  return { els, store, run: (code) => vm.runInContext(code, ctx) };
+}
+const drillUntouched = (run) => assert.equal(run("OUTBOX.length + S.lifetime.seen + S.n"), 0);
+
+test("running the Lab from the page fills the table and logs no drill hands", () => {
+  const { els, store, run } = loadPage();
+  run("labForm()");
   els.labRuns.value = "200";
   els.labHours.value = "1";
-  vm.runInContext("labRun()", ctx);
+  run("labRun()");
   const out = els.labOut.innerHTML;
   assert.match(out, /Flat \$10/);
   assert.match(out, /\$10, \+\$5 a win, cap \$25/);
   assert.match(out, /Unable to continue this session/);
   assert.match(out, /Played all 60 hands/);
-  assert.equal(vm.runInContext("OUTBOX.length + S.lifetime.seen + S.n", ctx), 0);
+  drillUntouched(run);
   assert.equal(JSON.parse(store.get("bjdrill.lab")).runs, 200);
+});
+
+test("the Table steps card by card, keeps the bankroll honest and logs no drill hands", () => {
+  const { els, run } = loadPage();
+  run('tableOpen(); T.speed = "step"; T.betMode = "prog";');
+  const start = run("T.bank");
+  let presses = 0;
+  while (run("T.rounds") < 300 && run("tableCanDeal() || !!T.round")) {
+    const before = run("T.round ? T.round.i : -1");
+    const bet = run("T.round ? null : tableBet()");
+    if (bet !== null) assert.equal(bet, run("Math.min(T.want, T.bank)"));
+    run("tablePress()");
+    presses++;
+    if (before >= 0 && run("!!T.round")) assert.equal(run("T.round.i"), before + 1);
+    assert.equal(run("T.bank"), start + run("T.net"));
+    assert.ok(run("T.bank") >= 0);
+  }
+  assert.ok(presses > 3 * run("T.rounds"), "step mode should take several taps per round");
+  assert.match(els.tHands.innerHTML, /class="thand/);
+  drillUntouched(run);
+  // At 1× a round plays through on its own; under the table minimum nothing deals.
+  run('tableNew(); T.speed = "1"; tablePress();');
+  assert.equal(run("T.rounds"), 1);
+  assert.equal(run("T.round"), null);
+  run("T.bank = 5; tablePress();");
+  assert.equal(run("T.rounds"), 1);
+  assert.match(els.tBetNote.textContent, /unable to continue/);
 });

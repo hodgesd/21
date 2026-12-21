@@ -173,3 +173,36 @@ test("a round never loses more than the bankroll", () => {
     assert.ok(r.wagered <= 20 && r.net >= -20, `round ${i} risked ${r.wagered}`);
   }
 });
+
+// ---------- frames (for the Table to animate) ----------
+
+const ranks = (cards) => cards.map((c) => c[0]);
+
+test("frames never change the round, and the last frame is the final table", () => {
+  const a = BJ.makeShoe({ seed: 11 }), b = BJ.makeShoe({ seed: 11 });
+  for (let i = 0; i < 5000; i++) {
+    const r = BJ.playRound(a, { bet: 10, strategy: play });
+    const f = BJ.playRound(b, { bet: 10, strategy: play, frames: true });
+    assert.equal(f.net, r.net);
+    assert.deepEqual(f.exposed, r.exposed);
+    const last = f.frames.at(-1);
+    assert.deepEqual(ranks(last.dealer), f.dealer.cards);
+    assert.deepEqual(last.hands.map((h) => ranks(h.cards)), f.hands.map((h) => h.cards));
+    assert.deepEqual(last.hands.map((h) => h.bet), f.hands.map((h) => h.bet));
+    // The hole card stays face down until the dealer turns it over.
+    const shown = f.frames.findIndex((fr) => fr.dealer.length >= 2 && fr.dealer[1] !== null);
+    assert.ok(f.frames.slice(3, shown).every((fr) => fr.dealer[1] === null));
+    // A card keeps its shoe position from frame to frame, so its suit never changes.
+    for (const fr of f.frames) for (const c of [...fr.dealer, ...fr.hands.flatMap((h) => h.cards)]) {
+      if (c) assert.equal(b.cards[c[1]], c[0]);
+    }
+  }
+});
+
+test("a split shows both one-card hands before the next card", () => {
+  const r = round([8, 7, 8, 10, 10, 6, 10], { frames: true });
+  const i = r.frames.findIndex((fr) => fr.hands.length === 2);
+  assert.deepEqual(r.frames[i].hands.map((h) => ranks(h.cards)), [[8], [8]]);
+  assert.equal(r.frames[i].active, 0);
+  assert.deepEqual(ranks(r.frames[i + 1].hands[0].cards), [8, 10]);
+});

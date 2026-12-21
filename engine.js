@@ -6,6 +6,7 @@
 //   const play = BJ.basicStrategy(CHART);        // CHART is the drill's EV table in index.html
 //   const r = BJ.playRound(shoe, { bet: 10, bankroll: 300, strategy: play });
 //   r.net, r.outcome, r.hands, r.dealer, r.exposed
+//   BJ.playRound(shoe, { ..., frames: true }).frames   // per-card snapshots for the Table to animate
 //
 // Rules are fixed to the ones CHART was computed for. Offering others (stand on soft 17,
 // surrender, 6:5) would quietly make the autoplay strategy wrong, so they are not options.
@@ -112,32 +113,61 @@
   //
   // `outcome` is the sign of the round's combined net across all split hands: a split that
   // wins one hand and loses the other is a push. Betting progressions read this.
-  function playRound(shoe, { bet, bankroll = Infinity, strategy }) {
+  //
+  // With `frames: true` the result also carries `frames`: a snapshot after every card that
+  // goes on the table, after a split, and when the hole card turns over. Each snapshot is
+  // { dealer, hands: [{ cards, bet }], active }. A card is [rank, shoe position], so a page
+  // can give it a fixed suit; the face-down hole card is null; `active` is the hand being
+  // played, or -1. The last frame matches the final hands and dealer cards.
+  function playRound(shoe, { bet, bankroll = Infinity, strategy, frames: wantFrames = false }) {
     if (!(bet > 0) || bet > bankroll) throw new Error("bet must be positive and within bankroll");
     let shuffled = false;
     if (shoe.pos >= shoe.cut) { shuffle(shoe); shuffled = true; }
 
+    // `at` lists each hand's cards as shoe positions, kept alongside `cards` for the frames.
     const exposed = [];
     const deal = () => { const c = draw(shoe); exposed.push(c); return c; };
     const p1 = deal(), up = deal(), p2 = deal(), hole = draw(shoe);
-    const dealer = [up, hole];
+    const dealer = [up, hole], dealerAt = [shoe.pos - 3, shoe.pos - 1];
+    const frames = wantFrames ? [] : null;
+    let holeShown = false;
+    const card = (p) => [shoe.cards[p], p];
+    const snap = (hs, active) => {
+      if (!frames) return;
+      frames.push({
+        dealer: dealerAt.map((p, k) => (k === 1 && !holeShown ? null : card(p))),
+        hands: hs.map((h) => ({ cards: h.at.map(card), bet: h.bet })),
+        active,
+      });
+    };
+    if (frames) {
+      // The deal, one card at a time: player, dealer up card, player, dealer hole card.
+      const at0 = [shoe.pos - 4, shoe.pos - 2];
+      frames.push({ dealer: [], hands: [{ cards: [card(at0[0])], bet }], active: -1 });
+      frames.push({ dealer: [card(dealerAt[0])], hands: [{ cards: [card(at0[0])], bet }], active: -1 });
+      frames.push({ dealer: [card(dealerAt[0])], hands: [{ cards: at0.map(card), bet }], active: -1 });
+      snap([{ at: at0, bet }], -1);
+    }
 
     // Dealer peeks under an ace or ten, so a dealer blackjack ends the round before any
     // double or split money goes out. Player blackjack pays 3:2.
     const playerBJ = isBlackjack([p1, p2]), dealerBJ = isBlackjack(dealer);
     if (playerBJ || dealerBJ) {
       exposed.push(hole);
+      holeShown = true;
+      snap([{ at: [shoe.pos - 4, shoe.pos - 2], bet }], -1);
       const net = playerBJ && dealerBJ ? 0 : playerBJ ? bet * RULES.bjPays : -bet;
       const res = playerBJ && dealerBJ ? "push" : playerBJ ? "blackjack" : "lose";
       return finish([{ cards: [p1, p2], bet, doubled: false, split: false, actions: [], result: res, net }],
-        dealer, exposed, shuffled, bet);
+        dealer, exposed, shuffled, bet, frames);
     }
 
-    const hands = [{ cards: [p1, p2], bet, doubled: false, split: false, splitAces: false, actions: [] }];
+    const hands = [{ cards: [p1, p2], at: [shoe.pos - 4, shoe.pos - 2], bet, doubled: false, split: false, splitAces: false, actions: [] }];
+    const put = (h, i) => { h.cards.push(deal()); h.at.push(shoe.pos - 1); snap(hands, i); };
     let committed = bet;
     for (let i = 0; i < hands.length; i++) {
       const h = hands[i];
-      if (h.cards.length === 1) h.cards.push(deal()); // second card of a split hand
+      if (h.cards.length === 1) put(h, i); // second card of a split hand
       while (!h.splitAces && total(h.cards).total < 21) {
         const two = h.cards.length === 2, afford = committed + h.bet <= bankroll;
         const pair = two && h.cards[0] === h.cards[1];
@@ -150,25 +180,30 @@
         if (!legal[a]) throw new Error("strategy chose an illegal action: " + a);
         h.actions.push(a);
         if (a === "stand") break;
-        if (a === "hit") { h.cards.push(deal()); continue; }
-        if (a === "double") { committed += h.bet; h.bet *= 2; h.doubled = true; h.cards.push(deal()); break; }
+        if (a === "hit") { put(h, i); continue; }
+        if (a === "double") { committed += h.bet; h.bet *= 2; h.doubled = true; put(h, i); break; }
         // split: the second card starts a new hand played right after this one
         committed += h.bet;
         const aces = h.cards[0] === 1;
-        hands.splice(i + 1, 0, { cards: [h.cards.pop()], bet: h.bet, doubled: false, split: true, splitAces: aces, actions: [] });
+        hands.splice(i + 1, 0, { cards: [h.cards.pop()], at: [h.at.pop()], bet: h.bet, doubled: false, split: true, splitAces: aces, actions: [] });
         h.split = true; h.splitAces = aces;
-        h.cards.push(deal());
+        snap(hands, i);
+        put(h, i);
       }
     }
 
     // The dealer turns the hole card over, then draws only if some hand is still live.
     exposed.push(hole);
+    holeShown = true;
+    snap(hands, -1);
     const live = hands.some((h) => total(h.cards).total <= 21);
     if (live) {
       for (;;) {
         const d = total(dealer);
         if (d.total > 17 || (d.total === 17 && !(d.soft && RULES.h17))) break;
         dealer.push(deal());
+        dealerAt.push(shoe.pos - 1);
+        snap(hands, -1);
       }
     }
     const dt = total(dealer).total;
@@ -180,18 +215,21 @@
       else if (t < dt) { h.result = "lose"; h.net = -h.bet; }
       else { h.result = "push"; h.net = 0; }
       delete h.splitAces;
+      delete h.at;
     }
-    return finish(hands, dealer, exposed, shuffled, committed);
+    return finish(hands, dealer, exposed, shuffled, committed, frames);
   }
 
-  function finish(hands, dealer, exposed, shuffled, wagered) {
+  function finish(hands, dealer, exposed, shuffled, wagered, frames) {
     const net = hands.reduce((s, h) => s + h.net, 0);
-    return {
+    const r = {
       net, wagered, shuffled, exposed,
       outcome: net > 0 ? "win" : net < 0 ? "loss" : "push",
       hands,
       dealer: { cards: dealer, total: total(dealer).total },
     };
+    if (frames) r.frames = frames;
+    return r;
   }
 
   const BJ = { RULES, value, total, isBlackjack, rng, makeShoe, shuffle, draw, basicStrategy, playRound };
