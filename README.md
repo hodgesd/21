@@ -62,6 +62,16 @@ uses it. After changing it, run the house-edge check (about a minute):
 node tools/edge.mjs   # 10M rounds; expect about 0.64%, exits 1 on a mismatch
 ```
 
+## Table
+
+The **Table** button seats you at a 6-deck table where the app plays every hand with
+basic strategy and you choose the bets. Bet with chips (the bet stays out between rounds,
+as at a casino) or let the progression set it. **Step** deals one card per tap, so you can
+follow the hand. **1×** and **4×** play a round at a time, and **Auto** keeps dealing until
+you stop it or the money runs out. The discard tray shows how far into the shoe you are and
+where the cut card sits. Bankroll, table minimum and progression come from the Lab settings.
+Enter or Space deals or plays the next card. Table hands never count toward drill stats.
+
 ## Betting Lab
 
 The **Lab** button plays thousands of casino sessions with basic strategy and compares

@@ -54,7 +54,7 @@ button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--gold);
 .streak .v { font-size: 18px; font-weight: 800; color: var(--flame); }
 .streak .k { font-size: 9px; letter-spacing: .12em; text-transform: uppercase; color: var(--ink-dim); }
 /* Phones: brand and meters share the first row, the nav buttons get a row of their own. */
-@media (max-width: 479px) { .top { flex-wrap: wrap; row-gap: 8px; } .nav { order: 1; width: 100%; } .nav button { flex: 1; } }
+@media (max-width: 559px) { .top { flex-wrap: wrap; row-gap: 8px; } .nav { order: 1; width: 100%; } .nav button { flex: 1; } }
 .streak.hot { background: rgba(255,154,60,.18); box-shadow: 0 0 0 1px rgba(255,154,60,.4); }
 
 /* Table */
@@ -185,6 +185,35 @@ table.labt th, table.labt td { padding: 7px 6px; border-bottom: 1px solid rgba(2
 table.labt th:first-child, table.labt td:first-child { text-align: left; color: var(--ink-muted); font-weight: 400; }
 table.labt thead th { font-size: 11px; color: var(--gold); font-weight: 700; vertical-align: bottom; }
 table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
+/* Table */
+.tstats { grid-template-columns: repeat(3, 1fr); }
+.tfelt { display: flex; flex-direction: column; gap: 6px; padding: 12px 8px; border-radius: 14px; background: rgba(0,0,0,.18); min-height: 250px; }
+.tfelt .card { width: 52px; height: 74px; border-radius: 6px; flex: none; }
+.tfelt .card .c { left: 4px; top: 3px; font-size: 14px; } .tfelt .card .c small { font-size: 11px; }
+.tfelt .card .c.b { display: none; }
+.tfelt .card .pip { font-size: 26px; padding-top: 14px; }
+.tfelt .card + .card { margin-left: -22px; }
+.tfelt .card.pop { animation: tpop .18s ease-out both; }
+@keyframes tpop { from { transform: translateY(-14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.tcards { display: flex; justify-content: center; min-height: 74px; }
+.thands { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 14px; }
+.thand { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border-radius: 10px; border: 1px solid transparent; }
+.thand.active { border-color: var(--gold); background: rgba(217,180,92,.08); }
+.thand .tt { font-size: 12px; color: var(--ink-muted); text-align: center; line-height: 1.35; }
+.thand .tt b { color: var(--ink); }
+.thand .tt .w { color: var(--good); font-weight: 700; } .thand .tt .l { color: var(--bad); font-weight: 700; }
+.tresult { text-align: center; font-size: 15px; font-weight: 800; min-height: 20px; }
+.tresult.w { color: var(--good); } .tresult.l { color: var(--bad); } .tresult small { display: block; font-size: 11px; font-weight: 400; color: var(--ink-dim); }
+.shoebar { position: relative; height: 10px; border-radius: 5px; background: rgba(255,255,255,.1); overflow: hidden; }
+.shoebar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ink-dim); }
+.shoebar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--bad); }
+.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.chips button { padding: 10px 2px; border-radius: 999px; background: var(--rail-hi); font-weight: 800; font-size: 14px; border: 2px dashed rgba(244,236,218,.35); }
+.chips button:disabled, .tbtns button:disabled { opacity: .35; cursor: default; }
+.seg.seg2 { grid-template-columns: 1fr 1fr; } .seg.seg3 { grid-template-columns: repeat(3, 1fr); }
+.tbtns { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+.tbtns .auto { border-radius: 12px; background: var(--rail-hi); font-weight: 800; font-size: 15px; }
+.tbtns .auto[aria-pressed="true"] { background: var(--good); color: var(--rail); }
 .rules { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-dim); text-align: center; line-height: 1.6; }
 @media (max-height: 700px) { .card { width: 64px; height: 92px; } .card .pip { font-size: 36px; } .rules { display: none; } .actions button { padding: 12px 4px; } }
 @media (prefers-reduced-motion: reduce) { .actions button, .sw, .sw::after { transition: none; } .card.anim { animation: none; } }
@@ -198,6 +227,7 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
     <div class="nav">
       <button id="btnChart" aria-label="Strategy chart">Chart</button>
       <button id="btnStats" aria-label="Stats">Stats</button>
+      <button id="btnTable" aria-label="Table">Table</button>
       <button id="btnLab" aria-label="Betting Lab">Lab</button>
       <button id="btnSettings" aria-label="Settings">⚙</button>
     </div>
@@ -252,6 +282,33 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
   <div class="setrow"><div class="k">Recent sessions</div><div class="list" id="sessList"></div></div>
 </div></div>
 
+<div class="panel" id="tablePanel" hidden><div class="inner">
+  <div class="ph"><h2>Table</h2><button data-close>Back to drill</button></div>
+  <div class="odds tstats">
+    <div class="odd"><div class="k">Bankroll</div><div class="v num" id="tBank">$0</div><div class="s" id="tStart"></div></div>
+    <div class="odd"><div class="k">Session</div><div class="v num" id="tNet">$0</div><div class="s" id="tRounds">0 rounds</div></div>
+    <div class="odd"><div class="k">Shoe</div><div class="v num" id="tShoe">6.0</div><div class="s">decks left</div></div>
+  </div>
+  <div class="tfelt" id="tFelt">
+    <div class="lbl">Dealer</div>
+    <div class="tcards" id="tDealer"></div>
+    <div class="hand-total" id="tDealerTotal"></div>
+    <div class="lbl">You</div>
+    <div class="thands" id="tHands"></div>
+    <div class="tresult" id="tResult"></div>
+  </div>
+  <div class="setrow"><div class="k">Discard tray</div><div class="shoebar"><i id="tTray"></i><b id="tCut"></b></div><p id="tTrayNote"></p></div>
+  <div class="setrow"><label>Bet</label>
+    <div class="seg seg2" id="tBetSeg"><button data-bet="chips">Chips</button><button data-bet="prog">Progression</button></div>
+    <div class="chips" id="tChips"><button data-chip="5">+5</button><button data-chip="10">+10</button><button data-chip="25">+25</button><button data-chip="0">Clear</button></div>
+    <p id="tBetNote"></p>
+  </div>
+  <div class="setrow"><label>Speed</label><div class="seg seg3" id="tSpeedSeg"><button data-speed="step">Step</button><button data-speed="1">1×</button><button data-speed="4">4×</button></div></div>
+  <div class="tbtns"><button class="deal run" id="tDeal">Deal</button><button class="auto" id="tAuto" aria-pressed="false">Auto</button></div>
+  <div class="setrow"><p>The table plays every hand with basic strategy. You choose the bets. Step deals one card per tap; 1× and 4× play a round at a time, and Auto keeps dealing. Bankroll, table minimum and progression come from the Lab settings. Hands here never count toward drill stats.</p>
+    <div class="btns"><button id="tNew">New session</button></div></div>
+</div></div>
+
 <div class="panel" id="labPanel" hidden><div class="inner">
   <div class="ph"><h2>Betting Lab</h2><button data-close>Back to drill</button></div>
   <div class="setrow"><p>Plays thousands of casino sessions with basic strategy and compares flat betting with raising after each win. Both rules play the same shuffled shoes, so the difference comes from the betting, not the cards.</p></div>
@@ -283,7 +340,7 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
     <div class="toggle"><div>Card animation<small>Cards fly in from the shoe and flip</small></div><button class="sw" id="swAnim" role="switch" aria-checked="true" aria-label="Card animation"></button></div>
     <div class="toggle"><div>Explain correct answers too<small>Otherwise the Why box only appears on a miss</small></div><button class="sw" id="swWhyAll" role="switch" aria-checked="false" aria-label="Explain correct answers"></button></div>
   </div>
-  <div class="setrow"><label>Keyboard</label><p>← Split · ↑ Hit · ↓ Stand · → Double (or P, H, S, D). Enter, Space or N deals the next hand. Esc closes a panel.</p></div>
+  <div class="setrow"><label>Keyboard</label><p>← Split · ↑ Hit · ↓ Stand · → Double (or P, H, S, D). Enter, Space or N deals the next hand. At the Table, Enter or Space deals or plays the next card. Esc closes a panel.</p></div>
   <div class="setrow"><label>Home screen</label><p>iPhone: open this page in Safari, tap Share, then Add to Home Screen. Android Chrome: menu, then Add to Home screen. When hosted on your own server it opens full-screen like an app; from claude.ai it opens as a bookmark.</p></div>
   <div class="setrow"><label>Rules</label><p>6 decks · dealer hits soft 17 · double on any two cards · double after split · split up to 4 hands · no resplitting aces · no surrender · dealer peeks for blackjack. EVs are per unit bet, computed from the exact shoe composition after the three visible cards are removed.</p></div>
   <div class="setrow"><label>Backup</label>
@@ -649,6 +706,146 @@ function labShow(o, hands, rules, sum) {
 $("btnLabRun").addEventListener("click", labRun);
 $("labHours").addEventListener("input", labAssume);
 
+// ---------- table panel ----------
+// One seat at a 6-deck table: the engine plays every hand with basic strategy, the player picks
+// the bets. A round is played in full by BJ.playRound, then shown one frame (card) at a time.
+// Rounds stay in this panel: never pass them to applyHand or queueHand.
+const T = { shoe: null, bank: 0, start: 0, min: 10, rounds: 0, net: 0, chips: 10, want: 10, rule: null,
+  betMode: "chips", speed: "1", auto: false, round: null, timer: 0, msg: "" };
+const T_DELAY = { "1": [550, 1300], "4": [140, 350] };   // ms per card, ms between rounds
+// Table money keeps cents: a blackjack on $5 pays $7.50.
+const dollars = (v) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+const cash = (v) => (v < 0 ? "−$" : v > 0 ? "+$" : "$") + dollars(Math.abs(v));
+const RANK = ["", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+function tableOpen() { if (!T.shoe) tableNew(); tableRender(); }
+function tableNew() {
+  tableStop();
+  const o = labLoad();
+  Object.assign(T, { shoe: BJ.makeShoe({ seed: crypto.getRandomValues(new Uint32Array(1))[0] }), bank: o.bank, start: o.bank,
+    min: o.base, rounds: 0, net: 0, chips: o.base, rule: LAB.progression(o), round: null, msg: "" });
+  T.want = T.rule.first;
+  tableRender();
+}
+const tableBet = () => (T.betMode === "prog" ? Math.min(T.want, T.bank) : T.chips);
+function tableCanDeal() { const b = tableBet(); return T.bank >= T.min && b >= T.min && b <= T.bank; }
+// Tap / Enter: in Step mode, the next card; mid-round at 1× or 4×, finish the round now; otherwise deal.
+function tablePress() {
+  if (T.round) { clearTimeout(T.timer); if (T.speed === "step") tableAdvance(); else tableFinish(); return; }
+  tableDeal();
+}
+function tableDeal() {
+  if (T.round || !tableCanDeal()) { tableRender(); return; }
+  labRun.play = labRun.play || BJ.basicStrategy(CHART);
+  const r = BJ.playRound(T.shoe, { bet: tableBet(), bankroll: T.bank, strategy: labRun.play, frames: true });
+  T.round = { r, i: 0, seen: new Set() };
+  T.msg = r.shuffled ? "New shoe: shuffled at the cut card" : "";
+  tableShowFrame();
+  tableRender();
+  tableNext();
+}
+function tableNext() {
+  if (!T.round || T.speed === "step") return;
+  T.timer = setTimeout(tableAdvance, T_DELAY[T.speed][0]);
+}
+function tableAdvance() {
+  if (!T.round) return;
+  if (T.round.i >= T.round.r.frames.length - 1) { tableFinish(); return; }
+  T.round.i++;
+  tableShowFrame();
+  tableNext();
+}
+// Settle the round: pay it, move the progression on, and deal again if Auto is on.
+function tableFinish() {
+  const rd = T.round;
+  if (!rd) return;
+  rd.i = rd.r.frames.length - 1;
+  T.round = null;
+  T.bank += rd.r.net; T.net += rd.r.net; T.rounds++;
+  T.want = T.rule.next(T.want, rd.r.outcome);
+  if (T.auto && !tableCanDeal()) T.auto = false;
+  tableShowFrame(rd);
+  tableRender();
+  if (T.auto) T.timer = setTimeout(tableDeal, T_DELAY[T.speed][1]);
+}
+function tableStop() {
+  T.auto = false; clearTimeout(T.timer);
+  if (T.round) tableFinish();
+}
+function tCard(c, seen) {
+  if (!c) return `<div class="card back"></div>`;
+  const [r, p] = c, suit = SUITS[p % 4];
+  const pop = S.anim && !seen.has(p) ? " pop" : "";
+  seen.add(p);
+  return `<div class="card${suit[1] === "r" ? " red" : ""}${pop}"><div class="c">${RANK[r]}<small>${suit[0]}</small></div><div class="pip">${suit[0]}</div></div>`;
+}
+const handWord = { win: "Win", lose: "Lose", bust: "Bust", push: "Push", blackjack: "Blackjack" };
+// `done` is the finished round: show each hand's result under it.
+function tableShowFrame(done) {
+  const rd = done || T.round;
+  if (!rd) return;
+  const fr = rd.r.frames[rd.i];
+  $("tDealer").innerHTML = fr.dealer.map(c => tCard(c, rd.seen)).join("");
+  const up = fr.dealer.filter(Boolean).map(c => c[0]);
+  $("tDealerTotal").innerHTML = up.length ? (fr.dealer.includes(null) || up.length === 1 ? `Shows <b>${RANK[up[0]]}</b>` : BJ.total(up).total > 21 ? `<b>Bust</b> (${BJ.total(up).total})` : `<b>${BJ.total(up).total}</b>`) : "";
+  $("tHands").innerHTML = fr.hands.map((h, k) => {
+    const cards = h.cards.map(c => c[0]), t = BJ.total(cards);
+    const res = done ? rd.r.hands[k] : null;
+    const label = cards.length < 2 ? "" : (t.soft && t.total < 21 ? "soft " : "") + t.total;
+    const out = res ? `<br><span class="${res.net > 0 ? "w" : res.net < 0 ? "l" : ""}">${handWord[res.result]} ${res.net ? cash(res.net) : ""}</span>` : "";
+    return `<div class="thand${fr.active === k && !done ? " active" : ""}"><div class="tcards">${h.cards.map(c => tCard(c, rd.seen)).join("")}</div><div class="tt">${label ? `<b>${label}</b> · ` : ""}$${dollars(h.bet)}${out}</div></div>`;
+  }).join("");
+  const res = $("tResult");
+  if (done) { const n = rd.r.net; res.className = "tresult" + (n > 0 ? " w" : n < 0 ? " l" : ""); res.innerHTML = (n ? cash(n) : "Push") + (T.msg ? `<small>${T.msg}</small>` : ""); }
+  else { res.className = "tresult"; res.innerHTML = T.msg ? `<small>${T.msg}</small>` : ""; }
+}
+function tableRender() {
+  if (!T.shoe) return;
+  $("tBank").textContent = "$" + dollars(T.bank);
+  $("tStart").textContent = `started $${T.start}`;
+  $("tNet").textContent = cash(T.net);
+  $("tRounds").textContent = `${T.rounds} round${T.rounds === 1 ? "" : "s"}`;
+  const n = T.shoe.cards.length, left = n - T.shoe.pos;
+  $("tShoe").textContent = (left / 52).toFixed(1);
+  $("tTray").style.width = (100 * T.shoe.pos / n) + "%";
+  $("tCut").style.left = (100 * T.shoe.cut / n) + "%";
+  $("tTrayNote").textContent = `${(T.shoe.pos / 52).toFixed(1)} decks in the tray. The shoe is shuffled after the round in which the cut card (red line) comes out.`;
+  document.querySelectorAll("#tBetSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.bet === T.betMode)));
+  document.querySelectorAll("#tSpeedSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.speed === T.speed)));
+  document.querySelectorAll("#tChips button").forEach(b => b.disabled = T.betMode !== "chips" || !!T.round);
+  const bet = tableBet();
+  let note = T.betMode === "prog" ? `Next bet $${dollars(bet)} (${T.rule.label}).` : `Bet $${bet}. It stays out for the next round, like at a real table.`;
+  if (T.bank < T.min) note = `Under the $${T.min} minimum left: unable to continue this session. Start a new session.`;
+  else if (bet < T.min) note = `Table minimum is $${T.min}.`;
+  else if (bet > T.bank) note = `Only $${dollars(T.bank)} left.`;
+  $("tBetNote").textContent = note;
+  $("tDeal").textContent = T.round ? (T.speed === "step" ? "Next card" : "Finish round") : "Deal";
+  $("tDeal").disabled = !T.round && !tableCanDeal();
+  $("tAuto").disabled = T.speed === "step";
+  $("tAuto").setAttribute("aria-pressed", String(T.auto));
+  $("tAuto").textContent = T.auto ? "Stop" : "Auto";
+}
+$("tDeal").addEventListener("click", tablePress);
+$("tFelt").addEventListener("click", () => { if (T.round || !T.auto) tablePress(); });
+$("tAuto").addEventListener("click", () => {
+  if (T.auto) { T.auto = false; clearTimeout(T.timer); if (T.round) tableNext(); tableRender(); return; }
+  if (!T.round && !tableCanDeal()) return;
+  T.auto = true; tableRender();
+  if (!T.round) tableDeal();
+});
+$("tNew").addEventListener("click", tableNew);
+$("tChips").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b || b.disabled) return;
+  const v = Number(b.dataset.chip); T.chips = v ? T.chips + v : 0; tableRender();
+});
+$("tBetSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { T.betMode = b.dataset.bet; tableRender(); } });
+$("tSpeedSeg").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  T.speed = b.dataset.speed;
+  if (T.speed === "step") T.auto = false;
+  clearTimeout(T.timer); if (T.round) tableNext();
+  tableRender();
+});
+
 // ---------- stats panel ----------
 function buildStats() {
   const L = S.lifetime;
@@ -810,7 +1007,8 @@ document.querySelectorAll(".actions button").forEach(b => b.addEventListener("cl
 document.addEventListener("click", (e) => { if ($("fbView").hidden) return; if (e.target.closest("button, .panel, .toast")) return; deal(); });
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "TEXTAREA") return;
-  if (!$("chartPanel").hidden || !$("statsPanel").hidden || !$("labPanel").hidden || !$("settingsPanel").hidden) { if (e.key === "Escape") closePanels(); return; }
+  if (!$("tablePanel").hidden && (e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); tablePress(); return; }
+  if (!$("chartPanel").hidden || !$("statsPanel").hidden || !$("tablePanel").hidden || !$("labPanel").hidden || !$("settingsPanel").hidden) { if (e.key === "Escape") closePanels(); return; }
   // Leave browser shortcuts (Cmd+R, Ctrl+S…) alone, and ignore auto-repeat so a held key answers or deals once.
   if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
   const k = e.key.toLowerCase();
@@ -832,11 +1030,12 @@ function swipeEnd(e) {
   if (Math.abs(dx) > Math.abs(dy)) answer(dx > 0 ? "double" : "split"); else answer(dy < 0 ? "hit" : "stand");
 }
 for (const id of ["tableArea", "deck"]) { const el = $(id); el.addEventListener("touchstart", swipeStart, { passive: true }); el.addEventListener("touchend", swipeEnd); }
-function openPanel(id) { closePanels(); $(id).hidden = false; if (id === "chartPanel") buildChart(); if (id === "statsPanel") buildStats(); if (id === "labPanel") labForm(); }
-function closePanels() { document.querySelectorAll(".panel").forEach(p => p.hidden = true); }
+function openPanel(id) { closePanels(); $(id).hidden = false; if (id === "chartPanel") buildChart(); if (id === "statsPanel") buildStats(); if (id === "labPanel") labForm(); if (id === "tablePanel") tableOpen(); }
+function closePanels() { tableStop(); document.querySelectorAll(".panel").forEach(p => p.hidden = true); }
 $("btnChart").addEventListener("click", () => openPanel("chartPanel"));
 $("btnStats").addEventListener("click", () => openPanel("statsPanel"));
 $("btnLab").addEventListener("click", () => openPanel("labPanel"));
+$("btnTable").addEventListener("click", () => openPanel("tablePanel"));
 $("btnSettings").addEventListener("click", () => openPanel("settingsPanel"));
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", closePanels));
 $("chartGrid").addEventListener("click", (e) => { const td = e.target.closest("td"); if (td) showCellInfo(td.dataset.row, td.dataset.up); });
