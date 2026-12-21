@@ -46,6 +46,22 @@ they load the page's script under a stub DOM).
 The buttons sit left to right in the same order as the arrows and swipes:
 ← Split, ↑ Hit, ↓ Stand, → Double.
 
+## Round engine
+
+`engine.js` plays whole rounds from a real 6-deck shoe for the upcoming Table and Lab
+modes: cut card at 75%, burn card, splits to four hands, double after split, split aces
+one card each, dealer hits soft 17 and peeks, blackjack pays 3:2. Its autoplay is
+total-dependent basic strategy read from the drill's `CHART`, and a test checks every
+two-card hand against a published chart. A double or split is only taken if the
+bankroll covers it, so a round never loses more than the player holds.
+
+It has no DOM, so the page, a Web Worker and the tests load the same file. The page
+doesn't use it yet. After changing it, run the house-edge check (about a minute):
+
+```sh
+node tools/edge.mjs   # 10M rounds; expect about 0.64%, exits 1 on a mismatch
+```
+
 ## Hand log and sync
 
 `server/server.py` (Python stdlib + SQLite, no dependencies) logs every

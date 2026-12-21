@@ -1,0 +1,200 @@
+// Blackjack round engine for the Table and Lab modes. No DOM, so the page, a Web Worker
+// (importScripts) and node tests (require) all load this one file.
+//
+//   const BJ = require("./engine.js");          // or window.BJ / self.BJ in a browser
+//   const shoe = BJ.makeShoe({ seed: 42 });
+//   const play = BJ.basicStrategy(CHART);        // CHART is the drill's EV table in index.html
+//   const r = BJ.playRound(shoe, { bet: 10, bankroll: 300, strategy: play });
+//   r.net, r.outcome, r.hands, r.dealer, r.exposed
+//
+// Rules are fixed to the ones CHART was computed for. Offering others (stand on soft 17,
+// surrender, 6:5) would quietly make the autoplay strategy wrong, so they are not options.
+//
+// Rounds played here are not drill answers: never pass them to applyHand or queueHand.
+// The server files any hand it receives under the drill (unknown modes become "spaced"),
+// so a synced round would land in the spaced-repetition chart on every device.
+//
+// Check the engine against a published house edge after changing it: node tools/edge.mjs
+(function (root) {
+  "use strict";
+
+  const RULES = Object.freeze({
+    decks: 6, h17: true, das: true, maxHands: 4, resplitAces: false, bjPays: 1.5, peek: true,
+  });
+  const ACTIONS = ["hit", "stand", "double", "split"];
+  const UPS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
+
+  // ---------- cards ----------
+  // A card is its rank, 1–13: 1 is the ace, 11–13 are J, Q, K. Ten-value cards keep their
+  // rank so a pair is two cards of one rank (K,K splits; K,Q does not), as in the drill.
+  const value = (r) => (r > 10 ? 10 : r);
+  const upKey = (r) => UPS[value(r) - 1];
+
+  function total(cards) {
+    let t = 0, ace = false;
+    for (const c of cards) { t += value(c); if (c === 1) ace = true; }
+    const soft = ace && t + 10 <= 21;
+    return { total: soft ? t + 10 : t, soft };
+  }
+  const isBlackjack = (cards) => cards.length === 2 && total(cards).total === 21;
+
+  // ---------- shoe ----------
+  // mulberry32: small, fast, seedable. The same seed always deals the same cards.
+  function rng(seed) {
+    let a = seed >>> 0;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  // A shuffled shoe with a cut card at `penetration`, or a stacked shoe for tests:
+  // `stack` is the exact deal order, top card first, never shuffled and never burned.
+  function makeShoe({ decks = RULES.decks, penetration = 0.75, seed = 1, stack = null } = {}) {
+    if (stack) return { cards: stack.slice(), pos: 0, cut: Infinity, stacked: true, rand: null, decks };
+    if (!(penetration > 0 && penetration <= 0.9)) throw new Error("penetration must be in (0, 0.9]");
+    const cards = [];
+    for (let d = 0; d < decks; d++) for (let s = 0; s < 4; s++) for (let r = 1; r <= 13; r++) cards.push(r);
+    const shoe = { cards, pos: 0, cut: Math.round(cards.length * penetration), stacked: false, rand: rng(seed), decks };
+    shuffle(shoe);
+    return shoe;
+  }
+
+  // Fisher-Yates, then burn the top card face down: it is gone but never seen, so a count
+  // must not include it.
+  function shuffle(shoe) {
+    const c = shoe.cards;
+    for (let i = c.length - 1; i > 0; i--) {
+      const j = Math.floor(shoe.rand() * (i + 1));
+      const t = c[i]; c[i] = c[j]; c[j] = t;
+    }
+    shoe.pos = 1;
+  }
+
+  function draw(shoe) {
+    if (shoe.pos >= shoe.cards.length) throw new Error("shoe exhausted");
+    return shoe.cards[shoe.pos++];
+  }
+
+  // ---------- strategy ----------
+  // Basic-strategy autoplay: total-dependent basic strategy taken from the drill's CHART.
+  // A two-card pair uses its pair row; any other hand uses the row for its total. The best
+  // *legal* action wins, so "can't double" (third card, or not enough bankroll) falls back to
+  // the better of hit and stand, and an unsplittable pair plays as its total. It is not
+  // composition-dependent: a three-card 16 v 10 hits, as the chart says.
+  function basicStrategy(chart) {
+    return function (cards, up, legal) {
+      const { total: t, soft } = total(cards);
+      let key = null;
+      if (cards.length === 2 && cards[0] === cards[1]) key = "P" + (value(cards[0]) - 1);
+      else if (soft && t >= 13 && t <= 20) key = "S" + t;
+      else if (!soft && t >= 5) key = "H" + Math.min(t, 19);
+      // Outside the chart: hard 4, soft 12 and soft 21, plus hard 20–21 folded into H19 above.
+      if (!key) return t >= 17 ? "stand" : "hit";
+      const cell = chart.cells[key][upKey(up)];
+      let best = null;
+      for (const a of ACTIONS) if (legal[a] && cell[a] !== undefined && (best === null || cell[a] > cell[best])) best = a;
+      return best;
+    };
+  }
+
+  // ---------- one round ----------
+  // One seat against the dealer. `bet` is placed before the deal. `bankroll` is what the
+  // player holds including that bet; a double or split is legal only if the extra stake fits,
+  // so a round can never lose more than the bankroll.
+  //
+  // `exposed` lists every card in the order a player at the table sees it. The hole card is
+  // added when the dealer turns it over (end of round, or at once on a blackjack), never at
+  // the deal. The burn card is never added. If the cut card came out last round, the shoe is
+  // shuffled before this one starts and `shuffled` is true, so a running count restarts.
+  //
+  // `outcome` is the sign of the round's combined net across all split hands: a split that
+  // wins one hand and loses the other is a push. Betting progressions read this.
+  function playRound(shoe, { bet, bankroll = Infinity, strategy }) {
+    if (!(bet > 0) || bet > bankroll) throw new Error("bet must be positive and within bankroll");
+    let shuffled = false;
+    if (shoe.pos >= shoe.cut) { shuffle(shoe); shuffled = true; }
+
+    const exposed = [];
+    const deal = () => { const c = draw(shoe); exposed.push(c); return c; };
+    const p1 = deal(), up = deal(), p2 = deal(), hole = draw(shoe);
+    const dealer = [up, hole];
+
+    // Dealer peeks under an ace or ten, so a dealer blackjack ends the round before any
+    // double or split money goes out. Player blackjack pays 3:2.
+    const playerBJ = isBlackjack([p1, p2]), dealerBJ = isBlackjack(dealer);
+    if (playerBJ || dealerBJ) {
+      exposed.push(hole);
+      const net = playerBJ && dealerBJ ? 0 : playerBJ ? bet * RULES.bjPays : -bet;
+      const res = playerBJ && dealerBJ ? "push" : playerBJ ? "blackjack" : "lose";
+      return finish([{ cards: [p1, p2], bet, doubled: false, split: false, actions: [], result: res, net }],
+        dealer, exposed, shuffled, bet);
+    }
+
+    const hands = [{ cards: [p1, p2], bet, doubled: false, split: false, splitAces: false, actions: [] }];
+    let committed = bet;
+    for (let i = 0; i < hands.length; i++) {
+      const h = hands[i];
+      if (h.cards.length === 1) h.cards.push(deal()); // second card of a split hand
+      while (!h.splitAces && total(h.cards).total < 21) {
+        const two = h.cards.length === 2, afford = committed + h.bet <= bankroll;
+        const pair = two && h.cards[0] === h.cards[1];
+        const legal = {
+          hit: true, stand: true,
+          double: two && afford && (!h.split || RULES.das),
+          split: pair && afford && hands.length < RULES.maxHands && !(h.cards[0] === 1 && h.split && !RULES.resplitAces),
+        };
+        const a = strategy(h.cards, up, legal);
+        if (!legal[a]) throw new Error("strategy chose an illegal action: " + a);
+        h.actions.push(a);
+        if (a === "stand") break;
+        if (a === "hit") { h.cards.push(deal()); continue; }
+        if (a === "double") { committed += h.bet; h.bet *= 2; h.doubled = true; h.cards.push(deal()); break; }
+        // split: the second card starts a new hand played right after this one
+        committed += h.bet;
+        const aces = h.cards[0] === 1;
+        hands.splice(i + 1, 0, { cards: [h.cards.pop()], bet: h.bet, doubled: false, split: true, splitAces: aces, actions: [] });
+        h.split = true; h.splitAces = aces;
+        h.cards.push(deal());
+      }
+    }
+
+    // The dealer turns the hole card over, then draws only if some hand is still live.
+    exposed.push(hole);
+    const live = hands.some((h) => total(h.cards).total <= 21);
+    if (live) {
+      for (;;) {
+        const d = total(dealer);
+        if (d.total > 17 || (d.total === 17 && !(d.soft && RULES.h17))) break;
+        dealer.push(deal());
+      }
+    }
+    const dt = total(dealer).total;
+    // A two-card 21 after a split is an ordinary 21: it pays 1:1, not 3:2.
+    for (const h of hands) {
+      const t = total(h.cards).total;
+      if (t > 21) { h.result = "bust"; h.net = -h.bet; }
+      else if (dt > 21 || t > dt) { h.result = "win"; h.net = h.bet; }
+      else if (t < dt) { h.result = "lose"; h.net = -h.bet; }
+      else { h.result = "push"; h.net = 0; }
+      delete h.splitAces;
+    }
+    return finish(hands, dealer, exposed, shuffled, committed);
+  }
+
+  function finish(hands, dealer, exposed, shuffled, wagered) {
+    const net = hands.reduce((s, h) => s + h.net, 0);
+    return {
+      net, wagered, shuffled, exposed,
+      outcome: net > 0 ? "win" : net < 0 ? "loss" : "push",
+      hands,
+      dealer: { cards: dealer, total: total(dealer).total },
+    };
+  }
+
+  const BJ = { RULES, value, total, isBlackjack, rng, makeShoe, shuffle, draw, basicStrategy, playRound };
+  if (typeof module === "object" && module.exports) module.exports = BJ;
+  else root.BJ = BJ;
+})(typeof self !== "undefined" ? self : this);
