@@ -1,7 +1,7 @@
-// Cache-first service worker: the app is one self-contained page, so one cache entry makes it work offline.
-// Bump VERSION whenever index.html changes so phones pick up the new build.
-const VERSION = "bj-v7";
-const FILES = ["./", "./index.html", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-180.png",
+// Cache-first service worker: the app is a page plus its scripts, fonts and icons, all cached here for offline use.
+// Bump VERSION whenever index.html, engine.js or lab.js changes so phones pick up the new build.
+const VERSION = "bj-v8";
+const FILES = ["./", "./index.html", "./engine.js", "./lab.js", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-180.png",
   "./fonts/archivo-latin.woff2", "./fonts/ibm-plex-mono-400-latin.woff2", "./fonts/ibm-plex-mono-600-latin.woff2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
