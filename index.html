@@ -186,7 +186,10 @@ table.labt th:first-child, table.labt td:first-child { text-align: left; color: 
 table.labt thead th { font-size: 11px; color: var(--gold); font-weight: 700; vertical-align: bottom; }
 table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
 /* Table */
-.tstats { grid-template-columns: repeat(3, 1fr); }
+.tstats { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tstats .odd { padding: 8px; min-width: 0; }
+.tstats .v { font-size: 18px; white-space: nowrap; }
+.tstats .s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tfelt { display: flex; flex-direction: column; gap: 6px; padding: 12px 8px; border-radius: 14px; background: rgba(0,0,0,.18); min-height: 250px; }
 .tfelt .card { width: 52px; height: 74px; border-radius: 6px; flex: none; }
 .tfelt .card .c { left: 4px; top: 3px; font-size: 14px; } .tfelt .card .c small { font-size: 11px; }
@@ -296,6 +299,7 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
   <div class="odds tstats">
     <div class="odd"><div class="k">Bankroll</div><div class="v num" id="tBank">$0</div><div class="s" id="tStart"></div></div>
     <div class="odd"><div class="k">Session</div><div class="v num" id="tNet">$0</div><div class="s" id="tRounds">0 rounds</div></div>
+    <div class="odd"><div class="k">Bet</div><div class="v num" id="tBet">$0</div><div class="s" id="tBetSub">next round</div></div>
     <div class="odd"><div class="k">Shoe</div><div class="v num" id="tShoe">6.0</div><div class="s">decks left</div></div>
   </div>
   <div class="tfelt" id="tFelt">
@@ -819,6 +823,18 @@ function tableCheck() {
   tableRender();
   if (T.auto) T.timer = setTimeout(tableDeal, T_DELAY[T.speed][1] + 900);
 }
+// Bet tile: between rounds, the bet the next deal will place; during a round, everything on the
+// table (opening bet plus doubles, splits and insurance) as the frame on screen shows it.
+function tableBetTile() {
+  let v = tableBet(), sub = "next round";
+  if (T.round) {
+    const r = T.round.r, fr = r.frames[T.round.i];
+    v = fr.hands.reduce((s, h) => s + h.bet, 0) + (r.insurance ? r.insurance.bet : 0);
+    sub = "on the table";
+  } else if (!tableCanDeal()) sub = T.bank < T.min ? "can't continue" : v < T.min ? `min $${T.min}` : "over bankroll";
+  $("tBet").textContent = "$" + dollars(v);
+  $("tBetSub").textContent = sub;
+}
 // The count a player at the table would have now: everything seen before this round, plus the
 // cards face up in the frame on screen.
 function tableCountLine() {
@@ -867,6 +883,7 @@ function tableShowFrame(done) {
   if (done) { const n = rd.r.net; res.className = "tresult" + (n > 0 ? " w" : n < 0 ? " l" : ""); res.innerHTML = (n ? cash(n) : "Push") + notes; }
   else { res.className = "tresult"; res.innerHTML = notes; }
   tableCountLine();
+  tableBetTile();
 }
 function tableRender() {
   if (!T.shoe) return;
@@ -897,6 +914,7 @@ function tableRender() {
   $("tSwCount").setAttribute("aria-checked", String(TC.show));
   $("tSwChecks").setAttribute("aria-checked", String(TC.checks));
   tableCountLine();
+  tableBetTile();
   $("tAuto").disabled = T.speed === "step";
   $("tAuto").setAttribute("aria-pressed", String(T.auto));
   $("tAuto").textContent = T.auto ? "Stop" : "Auto";

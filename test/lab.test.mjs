@@ -200,3 +200,20 @@ test("only the Count bet mode takes insurance, at a true count of +3 or more", (
   run(`T.betMode = "chips"; T.shoe = BJ.makeShoe({ stack: ${stack} }); T.rc = 40; tablePress();`);
   assert.doesNotMatch(els.tResult.innerHTML, /Insurance/);
 });
+
+test("the Bet tile shows the next bet between rounds and everything on the table during one", () => {
+  const { els, run } = loadPage();
+  run('TC.checks = false; tableOpen(); T.speed = "step"; T.shoe = BJ.makeShoe({ stack: [8, 6, 8, 10, 3, 10, 3, 10, 10, 10, 10, 10] }); tableRender();');
+  assert.equal(els.tBet.textContent, "$10");
+  assert.equal(els.tBetSub.textContent, "next round");
+  const seen = new Set();
+  while (run("!T.round || T.round.i < T.round.r.frames.length - 1")) { run("tablePress()"); seen.add(els.tBet.textContent); }
+  // 8s split against a 6, then each hand doubles: $10 → $20 → $30 → $40 on the table.
+  assert.deepEqual([...seen], ["$10", "$20", "$30", "$40"]);
+  assert.equal(els.tBetSub.textContent, "on the table");
+  run("tablePress()");
+  assert.equal(els.tBet.textContent, "$10");
+  assert.equal(els.tBetSub.textContent, "next round");
+  run("T.bank = 5; tableRender();");
+  assert.equal(els.tBetSub.textContent, "can't continue");
+});
