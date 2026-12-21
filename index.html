@@ -676,7 +676,7 @@ function labForm() {
 function labRead() {
   const o = {};
   for (const [k, id] of Object.entries(LAB_FIELDS)) o[k] = Number($(id).value);
-  const bad = !(o.bank > 0) || !(o.goal >= 0) || !(o.base > 0) || !(o.step >= 0) || !(o.cap >= o.base) || !(o.hours > 0 && o.hours <= 24) || !(o.runs >= 100 && o.runs <= 100000);
+  const bad = !(o.bank >= o.base) || !(o.goal >= 0) || !(o.base > 0) || !(o.step >= 0) || !(o.cap >= o.base) || !(o.hours > 0 && o.hours <= 24) || !(o.runs >= 100 && o.runs <= 100000);
   if (bad) return null;
   o.runs = Math.round(o.runs);
   return o;
@@ -690,7 +690,7 @@ const pct1 = (v) => (v * 100).toFixed(v < 0.1 ? 1 : 0) + "%";
 function labRun() {
   if (labBusy) return;
   const o = labRead();
-  if (!o) { toast("Check the numbers: cap at least the base bet, 100–100,000 sessions"); return; }
+  if (!o) { toast("Check the numbers: bankroll and cap at least the base bet, 100–100,000 sessions"); return; }
   try { localStorage.setItem(LAB_KEY, JSON.stringify(o)); } catch (e) {}
   labRun.play = labRun.play || BJ.basicStrategy(CHART);
   const rules = [LAB.flat(o.base), LAB.progression(o), LAB.hiLoRamp(o.base)];
@@ -721,10 +721,10 @@ function labShow(o, hands, rules, sum) {
   html += row(`Played all ${hands} hands`, s => pct1(s.full));
   html += row("Hands played", s => Math.round(s.avgHands), "average");
   html += row("Average bet", s => "$" + s.avgBet.toFixed(2));
-  html += row("House edge", s => `${(s.edge * 100).toFixed(2)}% <small>± ${(s.edgeCI * 100).toFixed(2)}</small>`, "lost per $100 of bets; below 0 favors you");
+  html += row("House edge", s => `${(s.edge * 100).toFixed(2)}% <small>± ${(s.edgeCI * 100).toFixed(2)}</small>`, "lost per $100 of opening bets; below 0 favors you");
   html += `</tbody></table>`;
   html += `<div class="setrow"><p>${o.runs.toLocaleString()} sessions per rule. Every session counts in every row, including the ones that stopped at the goal or ran out of money.</p>
-    <p><b>A progression changes the spread of results, not the edge.</b> The house keeps about 0.64% of every dollar bet under any win/loss betting rule, so a bigger average bet costs more on average. Raising after wins can make reaching a goal more likely, but it pays for that with more sessions that end broke.</p>
+    <p><b>A progression changes the spread of results, not the edge.</b> The house keeps about 0.64% of every opening bet under any win/loss betting rule (doubles and splits are extra money on top), so a bigger average bet costs more on average. Raising after wins can make reaching a goal more likely, but it pays for that with more sessions that end broke.</p>
     <p><b>Counting is the only rule here that moves the edge.</b> It bets 1 unit at a true count of +1 or less, 2 at +2, 4 at +3 and 8 at +4 or more, and takes insurance at +3. With enough money that is worth about a 0.3% edge for the player in this app's simulation. A small bankroll and a win goal can wipe it out: a short bankroll can't cover the big bets when the count calls for them, and quitting at the goal often means leaving right after a big win, while the count is still high. The big bets also end more sessions broke.</p></div>`;
   $("labOut").innerHTML = html;
 }
@@ -757,8 +757,12 @@ function tableNew() {
     min: o.base, rounds: 0, net: 0, chips: o.base, rule: LAB.progression(o), ramp: LAB.hiLoRamp(o.base), round: null, msg: "",
     rc: 0, quiz: null, checkMsg: "" });
   T.want = T.rule.first;
+  for (const id of ["tDealer", "tDealerTotal", "tHands", "tResult"]) $(id).innerHTML = "";
   tableRender();
 }
+// The Table's one pending timer (next card, or Auto's next deal). Setting it cancels the old
+// one, so a manual deal, a speed change or closing the panel never leaves a stray timer behind.
+function tableLater(fn, ms) { clearTimeout(T.timer); T.timer = setTimeout(fn, ms); }
 // The true count a bet is sized from. Once the cut card is out the next round starts a fresh shoe.
 const tableTC = () => (T.shoe.pos >= T.shoe.cut ? 0 : BJ.trueCount(T.rc, T.shoe));
 const tableBet = () => (T.betMode === "prog" ? Math.min(T.want, T.bank) : T.betMode === "count" ? Math.min(T.ramp.byCount(tableTC()), T.bank) : T.chips);
@@ -772,13 +776,15 @@ function tablePress() {
 }
 function tableDeal() {
   if (T.round || T.quiz || !tableCanDeal()) { tableRender(); return; }
+  clearTimeout(T.timer);   // a manual deal replaces Auto's pending one
   labRun.play = labRun.play || BJ.basicStrategy(CHART);
   // Shuffle before the bet, so a count bet is sized from the fresh shoe's count of 0.
   const fresh = BJ.prepareShoe(T.shoe);
   if (fresh) T.rc = 0;
   const insure = T.betMode === "count" ? (seen) => BJ.trueCount(T.rc + BJ.countOf(seen), T.shoe) >= LAB.INSURE_AT : null;
+  const pos0 = T.shoe.pos;
   const r = BJ.playRound(T.shoe, { bet: tableBet(), bankroll: T.bank, strategy: labRun.play, insure, frames: true });
-  T.round = { r, i: 0, seen: new Set() };
+  T.round = { r, i: 0, seen: new Set(), pos0 };
   T.msg = fresh ? "New shoe: shuffled at the cut card" : "";
   T.checkMsg = "";
   tableShowFrame();
@@ -787,7 +793,7 @@ function tableDeal() {
 }
 function tableNext() {
   if (!T.round || T.speed === "step") return;
-  T.timer = setTimeout(tableAdvance, T_DELAY[T.speed][0]);
+  tableLater(tableAdvance, T_DELAY[T.speed][0]);
 }
 function tableAdvance() {
   if (!T.round) return;
@@ -811,7 +817,7 @@ function tableFinish() {
   if (T.auto && !tableCanDeal()) T.auto = false;
   tableShowFrame(rd);
   tableRender();
-  if (T.auto && !T.quiz) T.timer = setTimeout(tableDeal, T_DELAY[T.speed][1]);
+  if (T.auto && !T.quiz) tableLater(tableDeal, T_DELAY[T.speed][1]);
 }
 function tableCheck() {
   const q = T.quiz;
@@ -821,7 +827,7 @@ function tableCheck() {
   T.checkMsg = ok ? `<span class="w">Right: ${signed(q.answer)}.</span> ` : `<span class="l">It was ${signed(q.answer)}; you said ${signed(T.quizVal)}.</span> `;
   T.quiz = null;
   tableRender();
-  if (T.auto) T.timer = setTimeout(tableDeal, T_DELAY[T.speed][1] + 900);
+  if (T.auto) tableLater(tableDeal, T_DELAY[T.speed][1] + 900);
 }
 // Bet tile: between rounds, the bet the next deal will place; during a round, everything on the
 // table (opening bet plus doubles, splits and insurance) as the frame on screen shows it.
@@ -834,6 +840,21 @@ function tableBetTile() {
   } else if (!tableCanDeal()) sub = T.bank < T.min ? "can't continue" : v < T.min ? `min $${T.min}` : "over bankroll";
   $("tBet").textContent = "$" + dollars(v);
   $("tBetSub").textContent = sub;
+}
+// The shoe as a player sees it now. playRound deals the whole round at once, so mid-round the real
+// shoe is already at the round's end; count the cards in the frame on screen instead (the
+// face-down hole card counts as dealt, as in BJ.decksLeft).
+function tableShoe() {
+  if (!T.round) return T.shoe;
+  const fr = T.round.r.frames[T.round.i];
+  return { cards: T.shoe.cards, cut: T.shoe.cut, pos: T.round.pos0 + fr.dealer.length + fr.hands.reduce((n, h) => n + h.cards.length, 0) };
+}
+function tableTray() {
+  const sh = tableShoe(), n = sh.cards.length;
+  $("tShoe").textContent = ((n - sh.pos) / 52).toFixed(1);
+  $("tTray").style.width = (100 * sh.pos / n) + "%";
+  $("tCut").style.left = (100 * sh.cut / n) + "%";
+  $("tTrayNote").textContent = `${(sh.pos / 52).toFixed(1)} decks in the tray. The shoe is shuffled after the round in which the cut card (red line) comes out.`;
 }
 // The count a player at the table would have now: everything seen before this round, plus the
 // cards face up in the frame on screen.
@@ -848,7 +869,7 @@ function tableCountLine() {
   if (T.quiz) line = "Count check: what is the running count?";
   else if (!TC.show) line = `Hidden. ${score}`;
   else if (!T.round && T.shoe.pos >= T.shoe.cut) line = `Running ${signed(rc)} · cut card is out, so the next round starts a fresh shoe at 0.`;
-  else line = `Running ${signed(rc)} · ${BJ.decksLeft(T.shoe)} decks left · true ${signed(BJ.trueCount(rc, T.shoe))}`;
+  else { const sh = tableShoe(); line = `Running ${signed(rc)} · ${BJ.decksLeft(sh)} decks left · true ${signed(BJ.trueCount(rc, sh))}`; }
   $("tCountLine").innerHTML = T.checkMsg + line;
 }
 function tableStop() {
@@ -884,6 +905,7 @@ function tableShowFrame(done) {
   else { res.className = "tresult"; res.innerHTML = notes; }
   tableCountLine();
   tableBetTile();
+  tableTray();
 }
 function tableRender() {
   if (!T.shoe) return;
@@ -891,11 +913,7 @@ function tableRender() {
   $("tStart").textContent = `started $${T.start}`;
   $("tNet").textContent = cash(T.net);
   $("tRounds").textContent = `${T.rounds} round${T.rounds === 1 ? "" : "s"}`;
-  const n = T.shoe.cards.length, left = n - T.shoe.pos;
-  $("tShoe").textContent = (left / 52).toFixed(1);
-  $("tTray").style.width = (100 * T.shoe.pos / n) + "%";
-  $("tCut").style.left = (100 * T.shoe.cut / n) + "%";
-  $("tTrayNote").textContent = `${(T.shoe.pos / 52).toFixed(1)} decks in the tray. The shoe is shuffled after the round in which the cut card (red line) comes out.`;
+  tableTray();
   document.querySelectorAll("#tBetSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.bet === T.betMode)));
   document.querySelectorAll("#tSpeedSeg button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.speed === T.speed)));
   document.querySelectorAll("#tChips button").forEach(b => b.disabled = T.betMode !== "chips" || !!T.round);
@@ -929,7 +947,7 @@ $("tQCheck").addEventListener("click", (e) => { e.stopPropagation(); tableCheck(
 function tableToggleCount() {
   TC.show = !TC.show; saveCount();
   // Showing the count gives away an open check, so drop it unscored.
-  if (TC.show && T.quiz) { T.quiz = null; if (T.auto) T.timer = setTimeout(tableDeal, T_DELAY[T.speed][1]); }
+  if (TC.show && T.quiz) { T.quiz = null; if (T.auto) tableLater(tableDeal, T_DELAY[T.speed][1]); }
   tableRender();
 }
 $("tSwCount").addEventListener("click", tableToggleCount);
@@ -946,13 +964,15 @@ $("tChips").addEventListener("click", (e) => {
   const v = Number(b.dataset.chip); T.chips = v ? T.chips + v : 0; tableRender();
 });
 $("tBetSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { T.betMode = b.dataset.bet; tableRender(); } });
-$("tSpeedSeg").addEventListener("click", (e) => {
-  const b = e.target.closest("button"); if (!b) return;
-  T.speed = b.dataset.speed;
+function tableSpeed(speed) {
+  T.speed = speed;
   if (T.speed === "step") T.auto = false;
-  clearTimeout(T.timer); if (T.round) tableNext();
+  clearTimeout(T.timer);
+  if (T.round) tableNext();
+  else if (T.auto && !T.quiz) tableLater(tableDeal, T_DELAY[T.speed][1]);   // between rounds: keep Auto going
   tableRender();
-});
+}
+$("tSpeedSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) tableSpeed(b.dataset.speed); });
 
 // ---------- stats panel ----------
 function buildStats() {

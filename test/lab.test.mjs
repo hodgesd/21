@@ -68,8 +68,10 @@ test("summary counts every session", () => {
 });
 
 // The page's script under a stub DOM, with the engine and Lab loaded as the page loads them.
-// setTimeout runs at once, so a 1× round plays straight through.
-function loadPage() {
+// By default setTimeout runs at once, so a 1× round plays straight through. With
+// { manualTimers: true } timers wait in a queue until `tick()` runs the next due one, so tests
+// can act between a round and Auto's next deal.
+function loadPage({ manualTimers = false } = {}) {
   const appStart = html.indexOf("<script>") + "<script>".length;
   const appScript = html.slice(appStart, html.indexOf("</script>", appStart));
   const els = {};
@@ -79,6 +81,8 @@ function loadPage() {
     select() {}, setAttribute() {}, getAttribute: () => null, querySelectorAll: () => [],
   });
   const store = new Map();
+  const queue = [];
+  let now = 0, lastId = 0;
   const ctx = vm.createContext({
     BJ, LAB,
     document: { getElementById: (id) => (els[id] = els[id] || element()), querySelectorAll: () => [],
@@ -88,11 +92,19 @@ function loadPage() {
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     crypto: webcrypto,
     fetch: () => Promise.reject(new Error("no server in tests")),
-    setTimeout: (fn) => { fn(); return 0; }, clearTimeout() {},
+    setTimeout: manualTimers ? (fn, ms = 0) => { queue.push({ fn, due: now + ms, id: ++lastId }); return lastId; } : (fn) => { fn(); return 0; },
+    clearTimeout: (id) => { const i = queue.findIndex((t) => t.id === id); if (i >= 0) queue.splice(i, 1); },
     console,
   });
   vm.runInContext(appScript, ctx);
-  return { els, store, run: (code) => vm.runInContext(code, ctx) };
+  // Run the earliest pending timer; false when none is left.
+  const tick = () => {
+    if (!queue.length) return false;
+    queue.sort((a, b) => a.due - b.due || a.id - b.id);
+    const t = queue.shift(); now = t.due; t.fn();
+    return true;
+  };
+  return { els, store, run: (code) => vm.runInContext(code, ctx), tick, pending: () => queue.length };
 }
 const drillUntouched = (run) => assert.equal(run("OUTBOX.length + S.lifetime.seen + S.n"), 0);
 
@@ -216,4 +228,79 @@ test("the Bet tile shows the next bet between rounds and everything on the table
   assert.equal(els.tBetSub.textContent, "next round");
   run("T.bank = 5; tableRender();");
   assert.equal(els.tBetSub.textContent, "can't continue");
+});
+
+
+// ---------- Astra review fixes ----------
+
+// Auto on, count checks off, then run timers until a round has settled and Auto's next deal
+// is waiting.
+function autoUntilPause(run, tick) {
+  run('TC.checks = false; tableOpen(); T.speed = "1"; T.auto = true; tableDeal();');
+  while (run("!!T.round")) tick();
+}
+
+test("closing the Table stops Auto even after a manual deal during its pause", () => {
+  const { run, tick, pending } = loadPage({ manualTimers: true });
+  autoUntilPause(run, tick);
+  assert.equal(pending(), 1);                      // Auto's next deal
+  run("tablePress(); tablePress(); closePanels();"); // deal by hand, finish it, close
+  const rounds = run("T.rounds");
+  while (tick());
+  assert.equal(run("T.rounds"), rounds, "a round was dealt after the panel closed");
+  assert.equal(run("T.round"), null);
+});
+
+test("changing speed during Auto's pause keeps Auto dealing", () => {
+  const { run, tick, pending } = loadPage({ manualTimers: true });
+  autoUntilPause(run, tick);
+  const rounds = run("T.rounds");
+  run('T.speed = "4"; tableSpeed("4");');
+  assert.equal(pending(), 1, "Auto lost its next deal");
+  tick();
+  assert.ok(run("!!T.round") || run("T.rounds") > rounds);
+});
+
+test("the shown true count uses only the cards dealt so far on screen", () => {
+  const { els, run } = loadPage();
+  // Astra's case: shoe position 192, running count +10, then 10, 6, 6, 10 (hole), 10.
+  run(`TC.checks = false; TC.show = true; tableOpen(); T.speed = "step";
+       T.shoe.cards.splice(192, 5, 10, 6, 6, 10, 10); T.shoe.pos = 192; T.rc = 10; tablePress();`);
+  // One card on the felt: running +9, 193 cards dealt, 119 left: 2.5 decks, true +3.
+  assert.match(els.tCountLine.innerHTML, /Running \+9 · 2\.5 decks left · true \+3/);
+  assert.equal(els.tShoe.textContent, (119 / 52).toFixed(1));
+});
+
+test("New session clears the last round off the felt", () => {
+  const { els, run } = loadPage();
+  run('TC.checks = false; tableOpen(); T.speed = "1"; tablePress();');
+  assert.notEqual(els.tHands.innerHTML, "");
+  run("tableNew();");
+  assert.deepEqual([els.tDealer.innerHTML, els.tDealerTotal.innerHTML, els.tHands.innerHTML, els.tResult.innerHTML], ["", "", "", ""]);
+});
+
+test("the Lab refuses a bankroll below the base bet instead of showing NaN", () => {
+  const { els, run } = loadPage();
+  run("labForm();");
+  els.labBank.value = "5";
+  els.labRuns.value = "100";
+  run("labRun();");
+  // Refused before running: no results, nothing busy.
+  assert.equal(run('$("labOut").innerHTML'), "");
+  assert.equal(run("labBusy"), false);
+  // At exactly the base bet it runs, and no metric is NaN.
+  els.labBank.value = "10";
+  run("labRun();");
+  assert.match(els.labOut.innerHTML, /House edge/);
+  assert.doesNotMatch(els.labOut.innerHTML, /NaN/);
+});
+
+test("the Lab labels the edge per opening bet", () => {
+  const { els, run } = loadPage();
+  run("labForm();");
+  els.labRuns.value = "100";
+  els.labHours.value = "1";
+  run("labRun();");
+  assert.match(els.labOut.innerHTML, /lost per \$100 of opening bets/);
+  assert.doesNotMatch(els.labOut.innerHTML, /every dollar bet/);
 });
