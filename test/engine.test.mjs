@@ -206,3 +206,60 @@ test("a split shows both one-card hands before the next card", () => {
   assert.equal(r.frames[i].active, 0);
   assert.deepEqual(ranks(r.frames[i + 1].hands[0].cards), [8, 10]);
 });
+
+// ---------- Hi-Lo and insurance ----------
+
+test("Hi-Lo: 2–6 +1, 7–9 0, tens and aces −1, and a full shoe sums to 0", () => {
+  assert.deepEqual([1, 2, 6, 7, 9, 10, 11, 13].map(BJ.hiLo), [-1, 1, 1, 0, 0, -1, -1, -1]);
+  const shoe = BJ.makeShoe({ seed: 5 });
+  assert.equal(BJ.countOf(shoe.cards), 0);
+});
+
+test("true count divides by decks left to the nearest half deck, then rounds down", () => {
+  const shoe = BJ.makeShoe({ seed: 5 });
+  shoe.pos = 312 - 130;                // 2.5 decks left
+  assert.equal(BJ.decksLeft(shoe), 2.5);
+  assert.equal(BJ.trueCount(5, shoe), 2);
+  assert.equal(BJ.trueCount(-1, shoe), -1);
+  assert.equal(BJ.trueCount(0, shoe), 0);
+  shoe.pos = 312 - 10;                 // never less than half a deck
+  assert.equal(BJ.decksLeft(shoe), 0.5);
+  assert.equal(BJ.trueCount(3, shoe), 6);
+});
+
+test("prepareShoe shuffles before the bet, so the round itself reports no shuffle", () => {
+  const shoe = BJ.makeShoe({ seed: 8 });
+  assert.equal(BJ.prepareShoe(shoe), false);
+  shoe.pos = shoe.cut;
+  assert.equal(BJ.prepareShoe(shoe), true);
+  assert.equal(shoe.pos, 1);
+  assert.equal(BJ.playRound(shoe, { bet: 10, strategy: play }).shuffled, false);
+});
+
+test("insurance pays 2:1 on a dealer blackjack and costs half the bet otherwise", () => {
+  let seen = null;
+  const insure = (s) => { seen = s; return true; };
+  // 10,7 against A,K: the main bet loses, insurance wins 2:1 on $5.
+  const bj = round([10, A, 7, K], { insure });
+  assert.deepEqual(seen, [10, A, 7]);
+  assert.deepEqual(bj.insurance, { bet: 5, net: 10 });
+  assert.equal(bj.net, 0);
+  assert.equal(bj.wagered, 15);
+  // 10,7 against A,5: insurance is lost, the dealer busts, the hand wins.
+  const no = round([10, A, 7, 5, 10, 10], { insure });
+  assert.deepEqual(no.insurance, { bet: 5, net: -5 });
+  assert.equal(no.net, 5);
+  // A blackjack against an ace with insurance taken is even money either way.
+  assert.equal(round([A, A, K, 5], { insure }).net, 10);
+});
+
+test("insurance is only offered under an ace and only if the bankroll covers it", () => {
+  let asked = 0;
+  const insure = () => { asked++; return true; };
+  round([10, 9, 7, 5, 10, 10], { insure });
+  assert.equal(asked, 0);
+  const r = round([10, A, 7, K], { insure, bankroll: 14 });
+  assert.equal(asked, 0);
+  assert.equal(r.insurance, undefined);
+  assert.equal(r.net, -10);
+});

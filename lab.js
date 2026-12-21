@@ -1,7 +1,7 @@
 // Betting Lab: plays many casino sessions with the round engine and compares betting rules
 // on the same shoes. No DOM, like engine.js, so the page and the node tests load this file.
 //
-//   const rules = [LAB.flat(10), LAB.progression({ base: 10, step: 5, cap: 25 })];
+//   const rules = [LAB.flat(10), LAB.progression({ base: 10, step: 5, cap: 25 }), LAB.hiLoRamp(10)];
 //   const opts = { bankroll: 300, goal: 150, hands: 180, min: 10, strategy };
 //   // Session i of every rule uses seed + i, so each rule plays the same shuffles.
 //   const runs = rules.map((r) => seeds.map((seed) => LAB.session(r, { ...opts, seed })));
@@ -31,18 +31,36 @@
     };
   }
 
+  // Hi-Lo bet ramp: 1 unit at a true count of +1 or less, 2 at +2, 4 at +3, 8 at +4 or more.
+  // The bet is read from the true count before the deal. A counting rule also takes insurance
+  // at a true count of +3 or more, the best-known count-based play.
+  const RAMP = [[4, 8], [3, 4], [2, 2]];
+  const INSURE_AT = 3;
+  function hiLoRamp(unit) {
+    return {
+      label: `Hi-Lo count, $${unit}–$${unit * 8}`,
+      first: unit,
+      byCount: (tc) => unit * ((RAMP.find(([t]) => tc >= t) || [0, 1])[1]),
+      next: (bet) => bet,
+    };
+  }
+
   // One sitting. Start with `bankroll` and play up to `hands` rounds. Leave early on reaching
   // bankroll + goal (goal 0 means no goal), or when what's left is under the table minimum:
   // "unable to continue this session". If the rule wants more than is left, bet what's left.
   // `staked` is the sum of opening bets; doubles and splits are extra money on top.
+  // A counting rule keeps a running count of every card it sees, restarting at each shuffle.
   function session(rule, { bankroll, goal = 0, hands, min, seed, strategy }) {
     const shoe = BJ.makeShoe({ seed });
-    let bank = bankroll, want = rule.first, staked = 0, n = 0, end = null;
+    let bank = bankroll, want = rule.first, staked = 0, n = 0, end = null, rc = 0;
+    const insure = rule.byCount ? (seen) => BJ.trueCount(rc + BJ.countOf(seen), shoe) >= INSURE_AT : null;
     while (!end) {
       if (n >= hands) { end = "hands"; break; }
       if (bank < min) { end = "broke"; break; }
-      const bet = Math.min(want, bank);
-      const r = BJ.playRound(shoe, { bet, bankroll: bank, strategy });
+      if (BJ.prepareShoe(shoe)) rc = 0;
+      const bet = Math.min(rule.byCount ? rule.byCount(BJ.trueCount(rc, shoe)) : want, bank);
+      const r = BJ.playRound(shoe, { bet, bankroll: bank, strategy, insure });
+      rc += BJ.countOf(r.exposed);
       bank += r.net; staked += bet; n++;
       want = rule.next(want, r.outcome);
       if (goal > 0 && bank >= bankroll + goal) end = "goal";
@@ -76,7 +94,7 @@
     };
   }
 
-  const LAB = { HANDS_PER_HOUR, flat, progression, session, summarize };
+  const LAB = { HANDS_PER_HOUR, INSURE_AT, flat, progression, hiLoRamp, session, summarize };
   if (typeof module === "object" && module.exports) module.exports = LAB;
   else root.LAB = LAB;
 })(typeof self !== "undefined" ? self : this);

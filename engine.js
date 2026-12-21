@@ -8,6 +8,10 @@
 //   r.net, r.outcome, r.hands, r.dealer, r.exposed
 //   BJ.playRound(shoe, { ..., frames: true }).frames   // per-card snapshots for the Table to animate
 //
+// Hi-Lo counting: call prepareShoe before choosing a bet (it shuffles if the cut card came out,
+// and returns true so the running count restarts at 0), then add hiLo() of every card in
+// r.exposed after the round. trueCount(rc, shoe) gives the count a bet is sized from.
+//
 // Rules are fixed to the ones CHART was computed for. Offering others (stand on soft 17,
 // surrender, 6:5) would quietly make the autoplay strategy wrong, so they are not options.
 //
@@ -74,6 +78,14 @@
     shoe.pos = 1;
   }
 
+  // Shuffle now if the cut card came out last round. Returns true when it shuffled. playRound
+  // calls this too, but a counter must call it before betting so the bet uses a fresh count.
+  function prepareShoe(shoe) {
+    if (shoe.pos < shoe.cut) return false;
+    shuffle(shoe);
+    return true;
+  }
+
   function draw(shoe) {
     if (shoe.pos >= shoe.cards.length) throw new Error("shoe exhausted");
     return shoe.cards[shoe.pos++];
@@ -101,6 +113,19 @@
     };
   }
 
+  // ---------- Hi-Lo ----------
+  // 2–6 count +1, 7–9 count 0, tens and aces −1. A full shoe sums to 0.
+  const hiLo = (r) => (r === 1 || r >= 10 ? -1 : r <= 6 ? 1 : 0);
+  const countOf = (cards) => cards.reduce((s, c) => s + hiLo(c), 0);
+
+  // True count = running count ÷ decks left, rounded down (floor: −0.5 becomes −1, 2.9 becomes 2).
+  // Decks left is what a player reads off the discard tray: undealt cards (the burn card and a
+  // face-down hole card count as dealt) to the nearest half deck, at least half a deck.
+  function decksLeft(shoe) {
+    return Math.max(0.5, Math.round((shoe.cards.length - shoe.pos) / 26) / 2);
+  }
+  const trueCount = (rc, shoe) => Math.floor(rc / decksLeft(shoe));
+
   // ---------- one round ----------
   // One seat against the dealer. `bet` is placed before the deal. `bankroll` is what the
   // player holds including that bet; a double or split is legal only if the extra stake fits,
@@ -114,15 +139,19 @@
   // `outcome` is the sign of the round's combined net across all split hands: a split that
   // wins one hand and loses the other is a push. Betting progressions read this.
   //
+  // Insurance is offered when the up card is an ace, before the dealer peeks. It costs half the
+  // bet and pays 2:1 if the dealer has blackjack. `insure(seen)` gets the cards seen so far (the
+  // player's two and the up card) and returns true to take it. Without `insure` it is never
+  // taken, as basic strategy says. A taken insurance bet is in `insurance`, `net` and `wagered`.
+  //
   // With `frames: true` the result also carries `frames`: a snapshot after every card that
   // goes on the table, after a split, and when the hole card turns over. Each snapshot is
   // { dealer, hands: [{ cards, bet }], active }. A card is [rank, shoe position], so a page
   // can give it a fixed suit; the face-down hole card is null; `active` is the hand being
   // played, or -1. The last frame matches the final hands and dealer cards.
-  function playRound(shoe, { bet, bankroll = Infinity, strategy, frames: wantFrames = false }) {
+  function playRound(shoe, { bet, bankroll = Infinity, strategy, insure = null, frames: wantFrames = false }) {
     if (!(bet > 0) || bet > bankroll) throw new Error("bet must be positive and within bankroll");
-    let shuffled = false;
-    if (shoe.pos >= shoe.cut) { shuffle(shoe); shuffled = true; }
+    const shuffled = prepareShoe(shoe);
 
     // `at` lists each hand's cards as shoe positions, kept alongside `cards` for the frames.
     const exposed = [];
@@ -152,6 +181,10 @@
     // Dealer peeks under an ace or ten, so a dealer blackjack ends the round before any
     // double or split money goes out. Player blackjack pays 3:2.
     const playerBJ = isBlackjack([p1, p2]), dealerBJ = isBlackjack(dealer);
+    let insurance = null;
+    if (up === 1 && insure && bet * 1.5 <= bankroll && insure(exposed.slice())) {
+      insurance = { bet: bet / 2, net: dealerBJ ? bet : -bet / 2 };
+    }
     if (playerBJ || dealerBJ) {
       exposed.push(hole);
       holeShown = true;
@@ -159,12 +192,12 @@
       const net = playerBJ && dealerBJ ? 0 : playerBJ ? bet * RULES.bjPays : -bet;
       const res = playerBJ && dealerBJ ? "push" : playerBJ ? "blackjack" : "lose";
       return finish([{ cards: [p1, p2], bet, doubled: false, split: false, actions: [], result: res, net }],
-        dealer, exposed, shuffled, bet, frames);
+        dealer, exposed, shuffled, bet, frames, insurance);
     }
 
     const hands = [{ cards: [p1, p2], at: [shoe.pos - 4, shoe.pos - 2], bet, doubled: false, split: false, splitAces: false, actions: [] }];
     const put = (h, i) => { h.cards.push(deal()); h.at.push(shoe.pos - 1); snap(hands, i); };
-    let committed = bet;
+    let committed = bet + (insurance ? insurance.bet : 0);
     for (let i = 0; i < hands.length; i++) {
       const h = hands[i];
       if (h.cards.length === 1) put(h, i); // second card of a split hand
@@ -217,11 +250,13 @@
       delete h.splitAces;
       delete h.at;
     }
-    return finish(hands, dealer, exposed, shuffled, committed, frames);
+    return finish(hands, dealer, exposed, shuffled, committed - (insurance ? insurance.bet : 0), frames, insurance);
   }
 
-  function finish(hands, dealer, exposed, shuffled, wagered, frames) {
-    const net = hands.reduce((s, h) => s + h.net, 0);
+  function finish(hands, dealer, exposed, shuffled, wagered, frames, insurance) {
+    const ins = insurance || { bet: 0, net: 0 };
+    const net = hands.reduce((s, h) => s + h.net, 0) + ins.net;
+    wagered += ins.bet;
     const r = {
       net, wagered, shuffled, exposed,
       outcome: net > 0 ? "win" : net < 0 ? "loss" : "push",
@@ -229,10 +264,12 @@
       dealer: { cards: dealer, total: total(dealer).total },
     };
     if (frames) r.frames = frames;
+    if (insurance) r.insurance = insurance;
     return r;
   }
 
-  const BJ = { RULES, value, total, isBlackjack, rng, makeShoe, shuffle, draw, basicStrategy, playRound };
+  const BJ = { RULES, value, total, isBlackjack, rng, makeShoe, shuffle, prepareShoe, draw, basicStrategy,
+    hiLo, countOf, decksLeft, trueCount, playRound };
   if (typeof module === "object" && module.exports) module.exports = BJ;
   else root.BJ = BJ;
 })(typeof self !== "undefined" ? self : this);
