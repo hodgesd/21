@@ -1,6 +1,6 @@
 // Cache-first service worker: the app is a page plus its scripts, fonts and icons, all cached here for offline use.
 // Bump VERSION whenever index.html, engine.js or lab.js changes so phones pick up the new build.
-const VERSION = "bj-v12";
+const VERSION = "bj-v13";
 const FILES = ["./", "./index.html", "./engine.js", "./lab.js", "./manifest.json", "./icon-192.png", "./icon-512.png", "./icon-180.png",
   "./fonts/archivo-latin.woff2", "./fonts/ibm-plex-mono-400-latin.woff2", "./fonts/ibm-plex-mono-600-latin.woff2"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });

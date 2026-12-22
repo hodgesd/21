@@ -185,6 +185,7 @@ table.labt th, table.labt td { padding: 7px 6px; border-bottom: 1px solid rgba(2
 table.labt th:first-child, table.labt td:first-child { text-align: left; color: var(--ink-muted); font-weight: 400; }
 table.labt thead th { font-size: 11px; color: var(--gold); font-weight: 700; vertical-align: bottom; }
 table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
+table.labt tr.sec th { padding-top: 14px; text-align: left; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
 /* Table */
 .tstats { grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .tstats .odd { padding: 8px; min-width: 0; }
@@ -213,13 +214,17 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
 .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .chips button { padding: 10px 2px; border-radius: 999px; background: var(--rail-hi); font-weight: 800; font-size: 14px; border: 2px dashed rgba(244,236,218,.35); }
 .chips button:disabled, .tbtns button:disabled { opacity: .35; cursor: default; }
-.tquiz { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 6px; }
+.twhy { text-align: center; font-size: 13px; color: var(--gold); min-height: 18px; }
+/* Deal, Auto and an open count check stay pinned to the bottom of the screen while the felt or
+   the settings above them are scrolled, so a phone never has to scroll to play. The negative
+   bottom reaches past the panel's bottom padding, so no content shows below the bar. */
+.tbar { position: sticky; bottom: calc(-20px - env(safe-area-inset-bottom, 0px)); z-index: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 0 calc(28px + env(safe-area-inset-bottom, 0px)); background: var(--felt-deep); box-shadow: 0 -10px 12px -6px var(--felt-deep); }
+.tquiz { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 14px; }
 .tquiz[hidden] { display: none; }
-.tquiz .k { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
+.tquiz .k { width: 100%; text-align: center; font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold); font-weight: 700; }
 .stepper { display: flex; align-items: center; gap: 14px; }
 .stepper button { width: 48px; height: 48px; border-radius: 50%; background: var(--rail-hi); font-size: 24px; font-weight: 800; }
 .stepper span { min-width: 56px; text-align: center; font-size: 28px; font-weight: 600; }
-.tquiz .deal.run { width: auto; padding: 10px 28px; }
 .countline { font-family: var(--font-num); color: var(--ink) !important; font-size: 13px !important; }
 .countline .w { color: var(--good); } .countline .l { color: var(--bad); }
 .seg.seg2 { grid-template-columns: 1fr 1fr; } .seg.seg3 { grid-template-columns: repeat(3, 1fr); }
@@ -308,12 +313,8 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
     <div class="hand-total" id="tDealerTotal"></div>
     <div class="lbl">You</div>
     <div class="thands" id="tHands"></div>
+    <div class="twhy" id="tWhy" aria-live="polite"></div>
     <div class="tresult" id="tResult"></div>
-    <div class="tquiz" id="tQuiz" hidden>
-      <div class="k">Running count?</div>
-      <div class="stepper"><button id="tQMinus" aria-label="Count down">−</button><span class="num" id="tQVal">0</span><button id="tQPlus" aria-label="Count up">+</button></div>
-      <button class="deal run" id="tQCheck">Check</button>
-    </div>
   </div>
   <div class="setrow"><div class="k">Discard tray</div><div class="shoebar"><i id="tTray"></i><b id="tCut"></b></div><p id="tTrayNote"></p></div>
   <div class="setrow"><label>Hi-Lo count</label>
@@ -328,14 +329,20 @@ table.labt td small { display: block; font-size: 10px; color: var(--ink-dim); }
     <p id="tBetNote"></p>
   </div>
   <div class="setrow"><label>Speed</label><div class="seg seg3" id="tSpeedSeg"><button data-speed="step">Step</button><button data-speed="1">1×</button><button data-speed="4">4×</button></div></div>
-  <div class="tbtns"><button class="deal run" id="tDeal">Deal</button><button class="auto" id="tAuto" aria-pressed="false">Auto</button></div>
-  <div class="setrow"><p>The table plays every hand with basic strategy. You choose the bets. Step deals one card per tap; 1× and 4× play a round at a time, and Auto keeps dealing. Count bets 1 unit at a true count of +1 or less, 2 at +2, 4 at +3 and 8 at +4 or more, and takes insurance at +3; the other bet modes never take insurance. Bankroll, table minimum and progression come from the Lab settings. Hands here never count toward drill stats.</p>
+  <div class="tbar">
+    <div class="tquiz" id="tQuiz" hidden>
+      <div class="k">Running count?</div>
+      <div class="stepper"><button id="tQMinus" aria-label="Count down">−</button><span class="num" id="tQVal">0</span><button id="tQPlus" aria-label="Count up">+</button></div>
+    </div>
+    <div class="tbtns"><button class="deal run" id="tDeal">Deal</button><button class="auto" id="tAuto" aria-pressed="false">Auto</button></div>
+  </div>
+  <div class="setrow"><p>The table plays every hand with basic strategy and says what it did and why, like “Double 11 vs 6”. You choose the bets. Step deals one card per tap; 1× and 4× play a round at a time, and Auto keeps dealing. Count bets 1 unit at a true count of +1 or less, 2 at +2, 4 at +3 and 8 at +4 or more, and takes insurance at +3; the other bet modes never take insurance. Bankroll, table minimum and progression come from the Lab settings. Hands here never count toward drill stats.</p>
     <div class="btns"><button id="tNew">New session</button></div></div>
 </div></div>
 
 <div class="panel" id="labPanel" hidden><div class="inner">
   <div class="ph"><h2>Betting Lab</h2><button data-close>Back to drill</button></div>
-  <div class="setrow"><p>Plays thousands of casino sessions with basic strategy and compares three ways to bet: flat, raising after each win, and Hi-Lo counting. All three play the same shuffled shoes, so the difference comes from the betting, not the cards.</p></div>
+  <div class="setrow"><p>Plays thousands of casino sessions with basic strategy and compares three ways to bet: flat, raising after each win, and Hi-Lo counting. All three play the same shuffled shoes in the same order, so the cards don't decide which rule looks better. Hands can still go differently: a rule that bets more may not have the money left to double or split, and a session that ends early stops using its shoe.</p></div>
   <div class="labform">
     <label>Bankroll ($)<input id="labBank" type="number" inputmode="decimal" min="1" step="10"></label>
     <label>Win goal ($, 0 = none)<input id="labGoal" type="number" inputmode="decimal" min="0" step="10"></label>
@@ -712,18 +719,23 @@ function labShow(o, hands, rules, sum) {
   const row = (k, f, note) => `<tr><td>${k}${note ? `<small>${note}</small>` : ""}</td>${sum.map(s => `<td class="num">${f(s)}</td>`).join("")}</tr>`;
   const goal = o.goal > 0;
   let html = `<table class="labt"><thead><tr><th></th>${rules.map(r => `<th>${r.label}</th>`).join("")}</tr></thead><tbody>`;
-  html += row("Average result", s => money(s.mean), "what you'd average over many trips");
-  html += row("Median result", s => money(s.median), "half of sessions did better");
-  html += row("Worst 10% of sessions", s => money(s.p10), "this bad or worse");
-  html += row("Best 10% of sessions", s => money(s.p90), "this good or better");
+  const head = (k) => `<tr class="sec"><th colspan="${sum.length + 1}">${k}</th></tr>`;
+  // Trip outcomes first: how a session ends is what a player feels. Money next, the edge last.
+  html += head("How sessions end");
   if (goal) html += row(`Reached +$${o.goal}`, s => pct1(s.goal));
   html += row("Unable to continue this session", s => pct1(s.broke), `under $${o.base} left`);
   html += row(`Played all ${hands} hands`, s => pct1(s.full));
-  html += row("Hands played", s => Math.round(s.avgHands), "average");
+  html += head("Money");
+  html += row("Median result", s => money(s.median), "half of sessions did better");
+  html += row("Average result", s => money(s.mean), "what you'd average over many trips");
+  html += row("Worst 10% of sessions", s => money(s.p10), "this bad or worse");
+  html += row("Best 10% of sessions", s => money(s.p90), "this good or better");
+  html += head("Edge");
+  html += row("House edge", s => `${(s.edge * 100).toFixed(2)}% <small>± ${(s.edgeCI * 100).toFixed(2)}</small>`, "lost per $100 of opening bets, with a 95% range; below 0 favors you");
   html += row("Average bet", s => "$" + s.avgBet.toFixed(2));
-  html += row("House edge", s => `${(s.edge * 100).toFixed(2)}% <small>± ${(s.edgeCI * 100).toFixed(2)}</small>`, "lost per $100 of opening bets; below 0 favors you");
+  html += row("Hands played", s => Math.round(s.avgHands), "average");
   html += `</tbody></table>`;
-  html += `<div class="setrow"><p>${o.runs.toLocaleString()} sessions per rule. Every session counts in every row, including the ones that stopped at the goal or ran out of money.</p>
+  html += `<div class="setrow"><p>${o.runs.toLocaleString()} sessions per rule. Every session counts in every row, including the ones that stopped at the goal or ran out of money. The house edge has a 95% range (±): when that range crosses 0, this run can't tell whether the rule wins or loses in the long run.</p>
     <p><b>A progression changes the spread of results, not the edge.</b> The house keeps about 0.64% of every opening bet under any win/loss betting rule (doubles and splits are extra money on top), so a bigger average bet costs more on average. Raising after wins can make reaching a goal more likely, but it pays for that with more sessions that end broke.</p>
     <p><b>Counting is the only rule here that moves the edge.</b> It bets 1 unit at a true count of +1 or less, 2 at +2, 4 at +3 and 8 at +4 or more, and takes insurance at +3. With enough money that is worth about a 0.3% edge for the player in this app's simulation. A small bankroll and a win goal can wipe it out: a short bankroll can't cover the big bets when the count calls for them, and quitting at the goal often means leaving right after a big win, while the count is still high. The big bets also end more sessions broke.</p></div>`;
   $("labOut").innerHTML = html;
@@ -757,7 +769,7 @@ function tableNew() {
     min: o.base, rounds: 0, net: 0, chips: o.base, rule: LAB.progression(o), ramp: LAB.hiLoRamp(o.base), round: null, msg: "",
     rc: 0, quiz: null, checkMsg: "" });
   T.want = T.rule.first;
-  for (const id of ["tDealer", "tDealerTotal", "tHands", "tResult"]) $(id).innerHTML = "";
+  for (const id of ["tDealer", "tDealerTotal", "tHands", "tWhy", "tResult"]) $(id).innerHTML = "";
   tableRender();
 }
 // The Table's one pending timer (next card, or Auto's next deal). Setting it cancels the old
@@ -884,6 +896,23 @@ function tCard(c, seen) {
   return `<div class="card${suit[1] === "r" ? " red" : ""}${pop}"><div class="c">${RANK[r]}<small>${suit[0]}</small></div><div class="pip">${suit[0]}</div></div>`;
 }
 const handWord = { win: "Win", lose: "Lose", bust: "Bust", push: "Push", blackjack: "Blackjack" };
+// Autoplay's latest decision up to the frame on screen, e.g. "Double 11 vs 6", or "Hit soft 18
+// vs 6 (can only double on two cards)" when the chart's play wasn't allowed.
+const ACT_WORD = { hit: "Hit", stand: "Stand", double: "Double", split: "Split" };
+function tableWhy(rd) {
+  let k = rd.i;
+  while (k >= 0 && !rd.r.frames[k].act) k--;
+  if (k < 0) return "";
+  const fr = rd.r.frames[k], a = fr.act, c = a.cards, t = BJ.total(c), up = rd.r.dealer.cards[0];
+  const ten = (r) => (r === 1 ? "A" : BJ.value(r) === 10 ? "10" : String(r));
+  const hand = c.length === 2 && c[0] === c[1] ? `pair of ${c[0] === 1 ? "ace" : RANK[c[0]]}s` : (t.soft ? "soft " : "") + t.total;
+  const ideal = labRun.play.ideal(c, up);
+  const why = ideal === a.action ? ""
+    : ideal === "double" ? (c.length > 2 ? "can only double on two cards" : "not enough money left to double")
+    : ideal === "split" ? (fr.hands.length >= BJ.RULES.maxHands ? `already ${BJ.RULES.maxHands} hands` : "not enough money left to split")
+    : "";
+  return `${fr.hands.length > 1 ? `Hand ${a.hand + 1}: ` : ""}${ACT_WORD[a.action]} ${hand} vs ${ten(up)}${why ? ` (${why})` : ""}`;
+}
 // `done` is the finished round: show each hand's result under it.
 function tableShowFrame(done) {
   const rd = done || T.round;
@@ -899,6 +928,7 @@ function tableShowFrame(done) {
     const out = res ? `<br><span class="${res.net > 0 ? "w" : res.net < 0 ? "l" : ""}">${handWord[res.result]} ${res.net ? cash(res.net) : ""}</span>` : "";
     return `<div class="thand${fr.active === k && !done ? " active" : ""}"><div class="tcards">${h.cards.map(c => tCard(c, rd.seen)).join("")}</div><div class="tt">${label ? `<b>${label}</b> · ` : ""}$${dollars(h.bet)}${out}</div></div>`;
   }).join("");
+  $("tWhy").textContent = tableWhy(rd);
   const res = $("tResult"), ins = rd.r.insurance;
   const notes = (T.msg ? `<small>${T.msg}</small>` : "") + (done && ins ? `<small>Insurance $${dollars(ins.bet)} at true count +${LAB.INSURE_AT} or more: ${cash(ins.net)}</small>` : "");
   if (done) { const n = rd.r.net; res.className = "tresult" + (n > 0 ? " w" : n < 0 ? " l" : ""); res.innerHTML = (n ? cash(n) : "Push") + notes; }
@@ -939,11 +969,9 @@ function tableRender() {
 }
 $("tDeal").addEventListener("click", tablePress);
 $("tFelt").addEventListener("click", () => { if (!T.quiz && (T.round || !T.auto)) tablePress(); });
-// Count-check buttons sit on the felt: keep their taps from also dealing.
-const quizStep = (d) => (e) => { e.stopPropagation(); T.quizVal += d; tableRender(); };
+const quizStep = (d) => () => { T.quizVal += d; tableRender(); };
 $("tQMinus").addEventListener("click", quizStep(-1));
 $("tQPlus").addEventListener("click", quizStep(1));
-$("tQCheck").addEventListener("click", (e) => { e.stopPropagation(); tableCheck(); });
 function tableToggleCount() {
   TC.show = !TC.show; saveCount();
   // Showing the count gives away an open check, so drop it unscored.

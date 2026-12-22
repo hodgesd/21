@@ -68,8 +68,10 @@ The **Table** button seats you at a 6-deck table where the app plays every hand 
 basic strategy and you choose the bets. Bet with chips (the bet stays out between rounds,
 as at a casino) or let the progression set it. **Step** deals one card per tap, so you can
 follow the hand. **1×** and **4×** play a round at a time, and **Auto** keeps dealing until
-you stop it or the money runs out. The discard tray shows how far into the shoe you are and
-where the cut card sits. Bankroll, table minimum and progression come from the Lab settings.
+you stop it or the money runs out. Under the cards a caption says what autoplay just did,
+like "Double 11 vs 6", and why when the chart's play wasn't allowed ("can only double on
+two cards"). Deal, Auto and the count check stay pinned to the bottom of the screen. The
+discard tray shows how far into the shoe you are and where the cut card sits. Bankroll, table minimum and progression come from the Lab settings.
 Enter or Space deals or plays the next card. Table hands never count toward drill stats.
 
 ## Betting Lab
@@ -82,9 +84,10 @@ bankroll, win goal, bet sizes, hours (at an assumed 60 hands an hour) and the nu
 sessions. A session ends at the hand limit, at the goal, or when less than the base bet is
 left ("unable to continue this session").
 
-For each rule it shows the average and median result, the worst and best 10% of sessions, how often
-the goal was reached, how often the money ran out, the average bet, and the house edge
-with its 95% interval. Every session counts in every row. The point it makes: a
+For each rule it shows how sessions end first (goal reached, money ran out, all hands
+played), then the money (median and average result, worst and best 10% of sessions), then
+the house edge with its 95% range, the average bet and hands played. Rules that bet more can
+still see different hands, since a smaller bankroll can rule out a double or split. Every session counts in every row. The point it makes: a
 progression changes the spread of results, not the edge. Counting is the only rule that
 moves it, and a small bankroll with a win goal can wipe that out.
 

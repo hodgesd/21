@@ -207,6 +207,29 @@ test("a split shows both one-card hands before the next card", () => {
   assert.deepEqual(ranks(r.frames[i + 1].hands[0].cards), [8, 10]);
 });
 
+test("frames record every decision once, in order, with the cards it was made on", () => {
+  const shoe = BJ.makeShoe({ seed: 21 });
+  for (let n = 0; n < 3000; n++) {
+    const r = BJ.playRound(shoe, { bet: 10, strategy: play, frames: true });
+    const acts = r.frames.filter((fr) => fr.act).map((fr) => fr.act);
+    // Hands are played in order, so their actions in order are the round's decisions.
+    assert.deepEqual(acts.map((a) => a.action), r.hands.flatMap((h) => h.actions));
+    for (const a of acts) assert.equal(play(a.cards, r.dealer.cards[0], a.legal), a.action);
+  }
+  // A stand deals no card, so it shows on the next frame: here, the hole card turning over.
+  const s = round([10, 6, 8, 10, 10], { frames: true });
+  const k = s.frames.findIndex((fr) => fr.act);
+  assert.deepEqual(s.frames[k].act.cards, [10, 8]);
+  assert.equal(s.frames[k].act.action, "stand");
+  assert.notEqual(s.frames[k].dealer[1], null);
+});
+
+test("ideal is the chart's play with every action allowed", () => {
+  assert.equal(play.ideal([A, 2, 3], 6), "double"); // soft 16 v 6 doubles on two cards…
+  assert.equal(play([A, 2, 3], 6, { hit: true, stand: true, double: false, split: false }), "hit"); // …hits on three
+  assert.equal(play.ideal([8, 8], 10), "split");
+});
+
 // ---------- Hi-Lo and insurance ----------
 
 test("Hi-Lo: 2–6 +1, 7–9 0, tens and aces −1, and a full shoe sums to 0", () => {

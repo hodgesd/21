@@ -97,8 +97,11 @@
   // *legal* action wins, so "can't double" (third card, or not enough bankroll) falls back to
   // the better of hit and stand, and an unsplittable pair plays as its total. It is not
   // composition-dependent: a three-card 16 v 10 hits, as the chart says.
+  // `play.ideal(cards, up)` is the chart's choice with every action allowed, so a page can say
+  // why autoplay did something else ("can only double on two cards").
+  const ANY = { hit: true, stand: true, double: true, split: true };
   function basicStrategy(chart) {
-    return function (cards, up, legal) {
+    const play = function (cards, up, legal) {
       const { total: t, soft } = total(cards);
       let key = null;
       if (cards.length === 2 && cards[0] === cards[1]) key = "P" + (value(cards[0]) - 1);
@@ -111,6 +114,8 @@
       for (const a of ACTIONS) if (legal[a] && cell[a] !== undefined && (best === null || cell[a] > cell[best])) best = a;
       return best;
     };
+    play.ideal = (cards, up) => play(cards, up, ANY);
+    return play;
   }
 
   // ---------- Hi-Lo ----------
@@ -149,6 +154,9 @@
   // { dealer, hands: [{ cards, bet }], active }. A card is [rank, shoe position], so a page
   // can give it a fixed suit; the face-down hole card is null; `active` is the hand being
   // played, or -1. The last frame matches the final hands and dealer cards.
+  // The first frame after each strategy decision also carries `act`: { hand, action, cards,
+  // legal }, with the hand's cards (ranks) and the legal actions at the moment it chose. A stand
+  // deals no card, so its `act` rides on the next frame (the next hand's card, or the hole card).
   function playRound(shoe, { bet, bankroll = Infinity, strategy, insure = null, frames: wantFrames = false }) {
     if (!(bet > 0) || bet > bankroll) throw new Error("bet must be positive and within bankroll");
     const shuffled = prepareShoe(shoe);
@@ -159,15 +167,17 @@
     const p1 = deal(), up = deal(), p2 = deal(), hole = draw(shoe);
     const dealer = [up, hole], dealerAt = [shoe.pos - 3, shoe.pos - 1];
     const frames = wantFrames ? [] : null;
-    let holeShown = false;
+    let holeShown = false, act = null;
     const card = (p) => [shoe.cards[p], p];
     const snap = (hs, active) => {
       if (!frames) return;
-      frames.push({
+      const fr = {
         dealer: dealerAt.map((p, k) => (k === 1 && !holeShown ? null : card(p))),
         hands: hs.map((h) => ({ cards: h.at.map(card), bet: h.bet })),
         active,
-      });
+      };
+      if (act) { fr.act = act; act = null; }
+      frames.push(fr);
     };
     if (frames) {
       // The deal, one card at a time: player, dealer up card, player, dealer hole card.
@@ -211,6 +221,7 @@
         };
         const a = strategy(h.cards, up, legal);
         if (!legal[a]) throw new Error("strategy chose an illegal action: " + a);
+        if (frames) act = { hand: i, action: a, cards: h.cards.slice(), legal };
         h.actions.push(a);
         if (a === "stand") break;
         if (a === "hit") { put(h, i); continue; }

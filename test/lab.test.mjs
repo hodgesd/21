@@ -304,3 +304,46 @@ test("the Lab labels the edge per opening bet", () => {
   assert.match(els.labOut.innerHTML, /lost per \$100 of opening bets/);
   assert.doesNotMatch(els.labOut.innerHTML, /every dollar bet/);
 });
+
+test("the Lab shows how sessions end first, then money, then the edge with its 95% range", () => {
+  const { els, run } = loadPage();
+  run("labForm();");
+  els.labRuns.value = "100";
+  els.labHours.value = "1";
+  run("labRun();");
+  const out = els.labOut.innerHTML;
+  const at = (s) => { const i = out.indexOf(s); assert.ok(i >= 0, s); return i; };
+  assert.ok(at("How sessions end") < at("Reached +$150") && at("Reached +$150") < at("Median result"));
+  assert.ok(at("Median result") < at("Average result") && at("Average result") < at("House edge"));
+  assert.match(out, /95% range/);
+});
+
+test("the Table says what autoplay did, and why when the chart's play wasn't allowed", () => {
+  const { els, run } = loadPage();
+  run('tableOpen(); T.speed = "step"; T.chips = 10;');
+  // Every caption over many real rounds reads like "Hand 2: Double 11 vs 6".
+  let shown = 0;
+  while (run("T.rounds") < 200) {
+    run("tablePress()");
+    const t = els.tWhy.textContent;
+    if (t) { shown++; assert.match(t, /^(Hand [1-4]: )?(Hit|Stand|Double|Split) (soft \d+|pair of (aces|[2-9]s|10s|Js|Qs|Ks)|\d+) vs (A|10|[2-9])( \(.+\))?$/); }
+  }
+  assert.ok(shown > 200, "captions should show during most rounds");
+  // A three-card soft 16 v 6 can't double, so it hits and says why.
+  const why = (act, hands = 1) => run(`tableWhy({ i: 0, r: { dealer: { cards: [6] }, frames: [{ act: ${JSON.stringify(act)}, hands: Array(${hands}).fill({}) }] } })`);
+  assert.equal(why({ hand: 0, action: "hit", cards: [1, 2, 3] }), "Hit soft 16 vs 6 (can only double on two cards)");
+  assert.equal(why({ hand: 0, action: "double", cards: [6, 5] }), "Double 11 vs 6");
+  assert.equal(why({ hand: 3, action: "stand", cards: [8, 8] }, 4), "Hand 4: Stand pair of 8s vs 6 (already 4 hands)");
+  assert.equal(why({ hand: 0, action: "hit", cards: [6, 5] }), "Hit 11 vs 6 (not enough money left to double)");
+  // A new session clears the caption.
+  run("tableNew();");
+  assert.equal(els.tWhy.innerHTML, "");
+});
+
+test("Deal, Auto and the count check sit in the sticky bar, outside the felt", () => {
+  const felt = html.slice(html.indexOf('id="tFelt"'), html.indexOf('id="tTray"'));
+  assert.doesNotMatch(felt, /id="tQuiz"|id="tDeal"/);
+  const bar = html.slice(html.indexOf('<div class="tbar">'));
+  assert.ok(bar.indexOf('id="tQuiz"') < bar.indexOf('id="tDeal"') && bar.indexOf('id="tAuto"') < bar.indexOf("</div>\n  </div>"));
+  assert.match(html, /\.tbar \{ position: sticky; bottom: calc\(-20px/);
+});
